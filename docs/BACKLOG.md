@@ -84,6 +84,7 @@ ViTPose++ MoEモデルを使い、HALPE 26相当のキーポイントをOpenPose
 
 | ID | Type | Title | Status |
 |----|------|-------|--------|
+| feat-063 | feat | 2D ポーズ推定結果のブロック圧縮 JSONL 形式への置き換え（1 動画 = 本体 + 索引。fps・フレーム番号・経過時間を保持。旧形式からの変換ツール、postprocess_pink_id.py と visualize_patient_video.py の新形式対応を含む） | In Progress |
 | update-002 | update | 開発テンプレート最新版の取り込み（2/2）: 開発フロー・Codex レビュー（Herdr 対話方式）・AGENTS.md・基準書の更新 | Closed |
 | update-001 | update | 開発テンプレート最新版の取り込み（1/2）: プロジェクト知識・完了履歴・技術スタック・BACKLOG の分離と整理（docs/PROJECT_KNOWLEDGE.md・docs/CHANGELOG.md 新設） | Closed |
 | feat-062 | feat | 2 パス推論構成のままポーズ推定を高速化（run_halpe26_pipeline_yolo11.py の WB+AIC ViTPose-H 推論。backbone fp16 + CUDA Graph を採用、flip test OFF / バッチ化 / CPU 後処理見直しは不採用） | Closed |

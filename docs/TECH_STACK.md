@@ -32,6 +32,7 @@
 | xtcocotools | 1.14.3 | COCO 形式データセット操作 | MMPose の依存（`requirements/runtime.txt`、>= 1.8）。numpy 2.x 向けにソースから再ビルドしている（feat-001） |
 | json-tricks | 3.17.3 | JSON 入出力 | MMPose の依存（`requirements/runtime.txt`） |
 | munkres | 1.1.4 | ハンガリアン法（マルチパーソン対応） | MMPose の依存（`requirements/runtime.txt`） |
+| pytest | 9.2.0 | 案件の自動テスト（`tests/scripts/`） | `CLAUDE.md`「テスト」で実行コマンドを `uv run pytest tests/scripts -v` と定めているため。9.2.0 は導入時点（2026-12-07）の最新安定版で Python 3.10 に対応する（feat-063） |
 
 運用ルール:
 

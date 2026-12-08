@@ -1,0 +1,38 @@
+============================= test session starts ==============================
+platform linux -- Python 3.10.16, pytest-9.2.0, pluggy-1.7.0 -- /home/sakagawa/git/ViTPose/.venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /home/sakagawa/git/ViTPose/tests/scripts
+configfile: pytest.ini
+collecting ... collected 29 items
+
+tests/scripts/test_pose_store.py::test_t1_files_and_index PASSED         [  3%]
+tests/scripts/test_pose_store.py::test_t2_default_block_lines PASSED     [  6%]
+tests/scripts/test_pose_store.py::test_t3_iter_frames PASSED             [ 10%]
+tests/scripts/test_pose_store.py::test_t4_iter_frames_range PASSED       [ 13%]
+tests/scripts/test_pose_store.py::test_t5_iter_frames_reverse PASSED     [ 17%]
+tests/scripts/test_pose_store.py::test_t6_iter_frames_reverse_range PASSED [ 20%]
+tests/scripts/test_pose_store.py::test_t7_get PASSED                     [ 24%]
+tests/scripts/test_pose_store.py::test_t8_get_missing PASSED             [ 27%]
+tests/scripts/test_pose_store.py::test_t9_header PASSED                  [ 31%]
+tests/scripts/test_pose_store.py::test_t10_copy_before_close PASSED      [ 34%]
+tests/scripts/test_pose_store.py::test_t11_truncated PASSED              [ 37%]
+tests/scripts/test_pose_store.py::test_t12_gzip_compat PASSED            [ 41%]
+tests/scripts/test_pose_store.py::test_t13_no_index PASSED               [ 44%]
+tests/scripts/test_pose_store.py::test_t14_order PASSED                  [ 48%]
+tests/scripts/test_pose_store.py::test_t15_exists PASSED                 [ 51%]
+tests/scripts/test_pose_store.py::test_t16_block_lines PASSED            [ 55%]
+tests/scripts/test_pose_store.py::test_t17_conflicting_keys PASSED       [ 58%]
+tests/scripts/test_pose_store.py::test_t18_elapsed_none PASSED           [ 62%]
+tests/scripts/test_pose_store.py::test_t19_roundtrip_rewrite PASSED      [ 65%]
+tests/scripts/test_pose_store.py::test_t20_io_error PASSED               [ 68%]
+tests/scripts/test_pose_store.py::test_t21_memory PASSED                 [ 72%]
+tests/scripts/test_pose_store.py::test_t22_memory_mixed PASSED           [ 75%]
+tests/scripts/test_pose_store.py::test_t23_invalid_index_header PASSED   [ 79%]
+tests/scripts/test_pose_store.py::test_t24_block_lines_bool PASSED       [ 82%]
+tests/scripts/test_pose_store.py::test_t25_index_header_length_invalid[{"format":"pose-store-index","format_version":1}] PASSED [ 86%]
+tests/scripts/test_pose_store.py::test_t25_index_header_length_invalid[{"format":"pose-store-index","format_version":1,"header_length":-1}] PASSED [ 89%]
+tests/scripts/test_pose_store.py::test_t26_writer_init_closes_files PASSED [ 93%]
+tests/scripts/test_pose_store.py::test_t27_reader_init_closes_files PASSED [ 96%]
+tests/scripts/test_smoke.py::test_smoke PASSED                           [100%]
+
+============================== 29 passed in 0.42s ==============================
