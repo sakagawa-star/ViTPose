@@ -1,15 +1,16 @@
-# feat-063: 2D ポーズ推定結果のブロック圧縮 JSONL 形式への置き換え
+# feat-063: 2D ポーズ推定結果の zip 形式への置き換え
 
 ## ステータス
 
-In Progress（2026-12-07 起票。M2 ステップ7: 完了確認（手動テスト）待ち）
+In Progress（2026-12-07 起票。2026-12-10 に形式を zip に替えるロードマップの改訂のレビュー中）
 
 ## 概要
 
-2D ポーズ推定の結果を 1 フレーム 1 ファイルの JSON で出力している現状を改め、入力動画 1 本につき
-本体 1 ファイル（ブロック圧縮 JSONL）と索引 1 ファイルで出力する形式に置き換える。
+2D ポーズ推定の結果を 1 フレーム 1 ファイルの JSON で出力している現状を改め、1 フレーム 1 JSON を zip に入れた形式
+（一定のフレーム数ごとに zip を分ける）で出力する形式に置き換える。
 ファイル数の過多（inode の枯渇）と、結果を後から圧縮する手間を同時に解消し、
 あわせて動画のフレームレートと各フレームの経過時間を出力に残す。
+起票時はブロック圧縮 JSONL（本体と索引の 2 ファイル）としていたが、2026-12-10 に zip に替えた（`concept.md` 8 節）。
 
 背景・決定事項・採らなかった案は `concept.md` を参照する。計画は `roadmap.md` を参照する。
 
@@ -18,10 +19,12 @@ In Progress（2026-12-07 起票。M2 ステップ7: 完了確認（手動テス�
 | ID | 名称 | フォルダ | 状態 |
 |---|---|---|---|
 | M1-1 | pytest の導入と初回疎通 | `m1-1-pytest-setup/` | 完了 |
-| M1 | 新形式の共通読み書きモジュール | `m1-format-module/` | 完了 |
-| M2 | ブロック行数と経過時間の取得方法の決定 | `m2-block-size-and-time/` | 実装中 |
-| M3 | 旧形式からの変換ツール | `m3-converter/` | 未着手 |
-| M4 | `postprocess_pink_id.py` の新形式対応 | `m4-pink-id/` | 未着手 |
+| M1 | 新形式の共通読み書きモジュール（ブロック圧縮 JSONL） | `m1-format-module/` | 完了（2026-12-10 の改訂で、成果物は M3c で削除する） |
+| M2 | ブロック行数と経過時間の取得方法の決定 | `m2-block-size-and-time/` | 完了（経過時間の取得方法は引き続き使う） |
+| M3 | 旧形式からの変換ツール | `m3-converter/` | 中止（2026-12-10。形式を zip に替え、旧形式の zip をそのまま読むことにしたため） |
+| M3b | 変換の結果の確認ツール | `m3b-check-tool/` | 中止（2026-12-10。M3 の中止に伴う。フォルダは作っていない） |
+| M3c | zip の形式の共通読み書きモジュール | `m3c-zip-module/` | 未着手 |
+| M4 | `postprocess_pink_id.py` の新形式対応 | `m4-pink-id/` | 未着手（2026-12-09 に作った文書は M4 の着手時に作り直す） |
 | M5 | `visualize_patient_video.py` の新形式対応 | `m5-visualize/` | 未着手 |
 | M6 | ViTPose パイプラインの新形式出力 | `m6-pipeline-output/` | 未着手 |
 
@@ -54,3 +57,35 @@ In Progress（2026-12-07 起票。M2 ステップ7: 完了確認（手動テス�
 | 2026-12-08 | M2 フェーズ D: ブロック行数 100、経過時間は `read()` 直後の `CAP_PROP_POS_MSEC` ÷ 1000 を採用 | 採用 | 利用者 | `m2-block-size-and-time/experiment_log.md` |
 | 2026-12-08 | M2 フェーズ E（Sonnet サブエージェント）: `DEFAULT_BLOCK_LINES` を 1000 → 100 に更新。`uv run pytest tests/scripts -v` で 29 passed | 自動テスト合格 | — | `tests/results/feat-063_test_result.txt` |
 | 2026-12-08 | M2 手動テスト（利用者が `uv run pytest tests/scripts -v` を実行し 29 passed） | 合格 | 利用者 | `tests/results/feat-063_test_result.txt` |
+| 2026-12-08 | M2 完了の承認（採用値: ブロック行数 100、経過時間は `read()` 直後の `CAP_PROP_POS_MSEC` ÷ 1000） | 完了 | 利用者 | `m2-block-size-and-time/experiment_log.md` |
+| 2026-12-08 | M3 の `requirements.md` / `design.md` を作成（変換ツール `scripts/convert_json_to_pose_store.py`、確認スクリプト、自動テスト C1〜C10） | — | — | `m3-converter/` |
+| 2026-12-08 | M3 文書の Codex レビュー（codex-15〜18）。A で中 1 件（書き出し器の作成中の失敗の後始末）、全文ゲート C（codex-17）で中 1 件（確認スクリプトの件数の照合）を反映し、codex-18 で収束 | 収束 | — | `reviews/` |
+| 2026-12-08 | M3 文書の人レビュー: JSON の接頭辞を動画名と照合する設計を取り下げ（接頭辞は解析時の名前で一致するとは限らず、照合しても取り違えを防げない）。FR-001 基準 7・FR-003 基準 2 を変更、テスト C4・C10 変更と C12 追加 | 修正 | 利用者 | `m3-converter/` |
+| 2026-12-08 | 人レビューの指摘の反映を Codex で確認（codex-19）。指摘なし、収束 | 収束 | — | `reviews/codex-19.result.md` |
+| 2026-12-08 | M3 文書の人レビュー（7 桁以上のフレーム番号の扱いを確認） | 承認 | 利用者 | `m3-converter/` |
+| 2026-12-08 | M3 フェーズ A 実装（Sonnet サブエージェント）。変換ツール・確認スクリプト・テスト C1〜C12。`uv run pytest tests/scripts -v` で 42 passed（design.md の想定件数 41 は C7 の 2 件を 1 件と数えた誤りで、42 に訂正）。先頭 300 フレームでの動作確認と、不足・余剰の検出の確認は期待どおり | 自動テスト合格 | — | `tests/results/feat-063_test_result.txt`、`m3-converter/experiment_log.md` |
+| 2026-12-08 | M3 フェーズ B（ViTPose の出力の全量変換と確認）: 321,239 フレームで確認 8 項目すべて合格。155.8MB、87.4 秒。予測どおり | 合格 | 利用者（実行） | `m3-converter/experiment_log.md` |
+| 2026-12-08 | M3 フェーズ C（`pink_id` 付与後の全量変換と確認）: 321,239 フレームで確認 8 項目すべて合格。163.0MB、176.4 秒。予測どおり | 合格 | 利用者（実行） | `m3-converter/experiment_log.md` |
+| 2026-12-08 | M3 フェーズ D: FR-004 合格。手動テスト（ステップ 7）待ち | 合格 | — | `m3-converter/experiment_log.md` |
+| 2026-12-08 | M3 手動テスト（利用者が `uv run pytest tests/scripts -v` を実行し 42 passed。`zcat` で `pink_id` 付与後の変換結果の先頭 2 行を確認し、ヘッダと、元の構造に `frame_idx`・`elapsed_sec` が加わった最初のフレームを確認） | 合格 | 利用者 | `tests/results/feat-063_test_result.txt` |
+| 2026-12-08 | M3 完了の承認（変換ツール `scripts/convert_json_to_pose_store.py`。ViTPose の出力・`pink_id` 付与後の両方を全フレーム一致で確認） | 完了 | 利用者 | `m3-converter/` |
+| 2026-12-08 | M4 の `requirements.md` / `design.md` を作成（入力・出力の新形式化、改修前の基準実行との全フレーム比較・確認動画の MD5 比較、常駐メモリの測定、自動テスト P1〜P8） | — | — | `m4-pink-id/` |
+| 2026-12-08 | M4 文書の Codex レビュー（codex-20〜23）。A で中 1 件（書き出し器の作成中の失敗の後始末）、全文ゲート C（codex-22）で中 1 件（テスト P4・P5・P8 の必須引数の不足）を反映し、codex-23 で収束 | 収束 | — | `reviews/` |
+| 2026-12-09 | M3 をステップ 7 に差し戻し（ヒアリング漏れ: 本番データは zip に圧縮され、変換する PC で動画を使えるかは分からない）。範囲は利用者の指示どおり、zip の直接読み込み・動画を使わない変換（指定 fps）・動画を使う変換の維持・担当者向けの確認ツールの 4 点。M4 は人レビューの途中で保留 | 差し戻し | 利用者 | `investigation.md` イテレーション1 |
+| 2026-12-09 | `investigation.md` イテレーション1 を作成し、M3 の `requirements.md` / `design.md` を改訂 | — | — | `m3-converter/` |
+| 2026-12-09 | M3 差し戻しの文書の Codex レビュー A（codex-24）で中 2 件。C-5 の例外を追記。確認ツールの M3 への併合が併合の規則に合わないため、利用者の承認を得て `roadmap.md` を改訂（前提 A14・A15、M3b の挿入）し、確認ツールを M3 から外した | 修正 | 利用者 | `reviews/codex-24.result.md`、`roadmap.md` |
+| 2026-12-09 | M3 差し戻しの文書の Codex レビュー（codex-24〜26）。B（codex-25）で 2 件の解消を確認し、全文ゲート C（codex-26）で高・中ゼロに収束 | 収束 | — | `reviews/` |
+| 2026-12-09 | 改訂した `roadmap.md` の Codex レビュー（codex-27〜29）。A は指摘なし、全文ゲート C（codex-28）で中 1 件（前提 A10〜A12 の典拠の更新漏れ）を反映し、codex-29 で収束 | 収束 | — | `reviews/` |
+| 2026-12-09 | 改訂した `roadmap.md` と M3 差し戻しの文書の人レビュー | 承認 | 利用者 | `roadmap.md`、`investigation.md`、`m3-converter/` |
+| 2026-12-09 | M3 フェーズ E 実装（Sonnet サブエージェント）。変換ツールに `--json-zip`・`--fps` を追加、確認スクリプト（zip）、テスト C13〜C23。`uv run pytest tests/scripts -v` で 61 passed。先頭 300 フレームの zip での動作確認と、不足・余剰の検出の確認は期待どおり | 自動テスト合格 | — | `tests/results/feat-063_test_result.txt`、`m3-converter/experiment_log.md` |
+| 2026-12-09 | M3 フェーズ F（本番データの zip の変換と確認。指定 fps 60000/1001）: 97,095 フレームで確認 8 項目すべて合格。67.9MB、14.9 秒。予測の範囲内 | 合格 | 利用者（実行） | `m3-converter/experiment_log.md` |
+| 2026-12-09 | M3 フェーズ G: FR-005 合格。手動テスト（ステップ 7）待ち | 合格 | — | `m3-converter/experiment_log.md` |
+| 2026-12-09 | M3 手動テストで差し戻し（イテレーション2）: `--fps 60000/1001` と `--fps 59.94` を別の値として扱うとしたのにヘッダに区別の記録がない、と利用者が指摘。59.94 fps のサンプル動画の調査で、区別の必要性は示せず、OpenCV の `CAP_PROP_FPS` は 60000/1001 でなく平均を返すと判明。利用者の指示で fps なしの変換（`fps`・`elapsed_sec` を `null`）を追加する。`investigation.md` イテレーション2 を作成し、M3 の `requirements.md` / `design.md` と `roadmap.md`（前提 A15）を改訂 | 差し戻し | 利用者 | `investigation.md` イテレーション2 |
+| 2026-12-09 | M3 イテレーション2 の文書の Codex レビュー（codex-30〜32）。A で中 1 件（C-5 の例外に確認スクリプト（zip）の改修を追記）、全文ゲート C（codex-32）で高・中ゼロに収束 | 収束 | — | `reviews/` |
+| 2026-12-09 | 改訂した `roadmap.md`（2 回目）の Codex レビュー（codex-33〜34）。A・全文ゲート C とも指摘なしで収束 | 収束 | — | `reviews/` |
+| 2026-12-09 | 改訂した `roadmap.md`（2 回目）と M3 イテレーション2 の文書の人レビュー | 承認 | 利用者 | `roadmap.md`、`investigation.md`、`m3-converter/` |
+| 2026-12-09 | M3 フェーズ H（イテレーション2 の実装）。fps なしの変換と確認スクリプト（zip）の `--fps` の省略を実装。自動テスト 62 passed。先頭 300 ファイルの zip の fps なしの変換と確認が合格 | 実装完了 | — | `m3-converter/experiment_log.md` |
+| 2026-12-09 | M3 フェーズ I・J。本番データの zip を fps なしで変換（97,095 フレーム、67.3MB、14.5 秒）し、確認スクリプトで全フレーム一致・`fps` と `elapsed_sec` が `null` を確認。FR-006 合格。手動テスト（ステップ 7）待ち | 合格 | — | `m3-converter/experiment_log.md` |
+| 2026-12-10 | M3 の手動テストで、利用者が新形式（本体と索引の 2 ファイル、専用の道具がないと中身を見られない）は使いにくいと指摘。候補（zip・SQLite 等）を測定し、利用者の決定で形式を zip（1 フレーム 1 エントリ、8 桁のフレーム番号、一定のフレーム数で分割、`header.json`）に替え、変換ツールをやめて旧形式の zip をそのまま読むことにした。M3・M3b を中止し、M3c を追加するロードマップの改訂を作成 | 中止・再計画 | 利用者 | `investigation.md` イテレーション3、`concept.md` 8 節、`roadmap.md` |
+| 2026-12-10 | 改訂した `roadmap.md`（zip の形式）の Codex レビュー（codex-35〜37）。A で中 2 件（A14 の本番データの zip の中のディレクトリ名、M5 の旧形式の zip）を反映し、全文ゲート C（codex-37）で高・中ゼロに収束 | 収束 | — | `reviews/` |
+| 2026-12-10 | 改訂した `roadmap.md` の人レビューで、利用者が ViTPose の出力（M6）を先にすることと、出力を zip の形式と旧形式に切り替えるオプションを設けて残すことを指示。順序を M3c → M6 → M4 → M5 に改訂 | 修正 | 利用者 | `roadmap.md`、`concept.md` G7 |
