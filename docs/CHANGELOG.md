@@ -6,6 +6,10 @@
 
 update-001 より前に完了した案件の記録は、update-001 で `CLAUDE.md`「完了済み案件」節から移したものである。移動元に記述がなかった完了案件（bug-001・bug-002・bug-005）は記載していない。完了案件の一覧は `docs/BACKLOG.md` を参照する。
 
+### 2026-12-11
+
+- **feat-063**: 2D ポーズ推定結果の zip 形式への置き換え（2026-12-11完了。1 フレーム 1 ファイルの JSON 出力による inode の枯渇と事後圧縮の手間を解消するため、`scripts/pose_zip.py` を新規作成し、1 フレーム 1 JSON を一定フレーム数（既定 36,000）ごとの zip に入れる新形式を導入。zip は `{video}_{first:08d}-{last:08d}.zip`、各 zip に `header.json`（動画名・公称 fps・先頭/末尾フレーム番号）を持ち、各フレームのレコードに `frame_idx` と `elapsed_sec`（`CAP_PROP_POS_MSEC` 由来の経過時間。M2 で決定）を加える。読み出し器 `PoseZipReader` は新形式の zip のディレクトリ・旧形式の zip（旧形式のディレクトリを丸ごと zip にしたもの）・旧形式のディレクトリの 3 形式を同じ API で読み、解析できないフレームは `on_bad_json` で呼び出し側に知らせて空のフレームとして返す。`run_halpe26_pipeline_yolo11.py` に `--json-format zip|dir`（既定 zip、出力先 `{out-dir}/{video}_zip/`。`dir` で従来の `{video}_json/`）を追加し、`camSony1_L` 全体（321,239 フレーム）で zip 9 個を出力して header・エントリ数・フレーム番号の連続・経過時間の一致を確認（M6）。`postprocess_pink_id.py` は 3 形式の入力と `--json-format zip|dir`（既定 zip）の出力に対応し、旧形式の入力では fps と経過時間を動画から求め、新形式の入力では入力の値を引き継いで動画と一致しなければエラーで止める（M4）。解析できないフレームは改修前どおり警告して人物のいないフレームとして続け、出力先に別の形式の出力が残っていれば止める（M4b）。旧形式のディレクトリ → `dir` の出力は改修前と全 321,239 ファイルでバイト列が一致。`visualize_patient_video.py` も 3 形式の入力に対応し、改修前と 3 形式の入力の確認動画の MD5 が一致（M5）。M1-1 で pytest を導入して `tests/scripts/` に自動テストを新設（最終 70 件合格）。起票時のブロック圧縮 JSONL（M1 のモジュール）は 2026-12-10 のロードマップ改訂で zip に替えて M3c で削除し、旧形式からの変換ツール（M3・M3b）は旧形式の zip をそのまま読むことにして中止した。M4 の文書で改修前に扱えた入力（旧形式のディレクトリ）・出力・解析できないフレームの続行を利用者に確認せず落としていたため、前提 A17（前段が出力できる形式はすべて後段が読める）・A18（改修前に扱えた入出力と異常時の続行を保つ）を加える改訂を 2 回行い M4b を挿入した。`postprocess_patient_id.py` 等の後段スクリプトはディレクトリのみ読むため、それらに渡す場合は `--json-format dir` を使う。Codex レビューは codex-01〜60）
+
 ### 2026-10-05
 
 - **update-002**: 開発テンプレート最新版の取り込み（2/2）（2026-10-05完了、`CLAUDE.md` の開発フロー・運用ルールをテンプレート〔DEV_TEMPLATE `ffd2c49`〕に更新: 機能追加フローのロードマップ・マイルストーン化、ドキュメント更新フロー・実験プロトコルの導入、Codex レビューを Herdr 対話方式〔1回ゲート型〕へ移行、実装の Sonnet 委任・git 操作の Opus 委任、行き詰まり検出。`AGENTS.md`・`docs/HERDR_SETUP.md`・`docs/codex-exec-ubuntu24-bwrap-fix.md` を導入し、`docs/BUGFIX_STANDARD.md`・`docs/DESIGN_STANDARD.md`・`docs/REVIEW_CRITERIA.md` を更新。自動テストの置き場を `tests/scripts/` に定めた。Codex レビュー 4回で高・中ゼロに収束）

@@ -98,6 +98,7 @@ uv run python scripts/run_halpe26_pipeline_yolo11.py \
 | `--out-dir` | str | `output` | 出力ディレクトリ |
 | `--device` | str | `cuda:0` | 推論デバイス（`cpu` / `cuda` / `cuda:N`。bug-005） |
 | `--mode` | str | `both` | 出力モード: `both`, `video`, `json` |
+| `--json-format` | str | `zip` | JSON の出力形式（feat-063）: `zip`（`{out-dir}/{動画stem}_zip/` に新形式の zip を出力）/ `dir`（従来どおり `{out-dir}/{動画stem}_json/` に 1 フレーム 1 ファイル）。形式は下記「推定結果の形式」参照 |
 | `--bbox-thr` | float | `0.3` | person 検出 BB のスコア閾値 |
 | `--oks-thr` | float | `0.5` | BB 重複除去の OKS 閾値（feat-025） |
 | `--kpt-thr` | float | `0.3` | キーポイント描画の confidence 閾値（0.0-1.0） |
@@ -110,6 +111,21 @@ uv run python scripts/run_halpe26_pipeline_yolo11.py \
 
 - `--device cpu` では fp16 / CUDA Graph は自動で無効になる。
 - 高速化の効果（camSony1_S 900 フレーム、`--mode both`）: WholeBody+AIC 合計 100.5 ms/frame → 約 30 ms/frame、全体 8.5 fps → 約 20 fps。
+- JSON の既定の出力は新形式の zip（feat-063）。`postprocess_patient_id.py`・`postprocess_track.py`・`plot_pink_*` など旧形式のディレクトリしか読まないスクリプトに渡す場合は `--json-format dir` を指定する（`postprocess_pink_id.py` と `visualize_patient_video.py` はどちらの形式も読む）。
+
+## 推定結果の形式（feat-063）
+
+推定結果（1 フレーム = 上記「JSON出力フォーマット」の JSON 1 個）は次の 3 形式のいずれか。読み書きは `pose_zip.py`（`PoseZipWriter` / `PoseZipReader`）が行う。
+
+| 形式 | 中身 | 出すもの |
+|---|---|---|
+| 新形式の zip | ディレクトリ `{動画stem}_zip/` に `{動画stem}_{先頭フレーム:08d}-{末尾フレーム:08d}.zip` を並べる。1 zip に最大 36,000 フレーム | `run_halpe26_pipeline_yolo11.py`、`postprocess_pink_id.py`（いずれも `--json-format zip`、既定） |
+| 旧形式のディレクトリ | 1 フレーム 1 ファイル `{動画stem}_{フレーム番号:06d}.json` | 上記 2 つの `--json-format dir`、feat-063 より前の出力 |
+| 旧形式の zip | 旧形式のディレクトリを丸ごと zip にしたもの（例: `zip -r camSony1_L_json.zip camSony1_L_json`） | 手作業で作る |
+
+- 新形式の zip の中身は `{動画stem}_{先頭フレーム:08d}/{動画stem}_{フレーム番号:08d}.json` と `{動画stem}_{先頭フレーム:08d}/header.json`。`header.json` は `{"video": {"name": 動画stem, "fps": 公称 fps}, "zip": {"first_frame": 先頭, "last_frame": 末尾}}`
+- 新形式の各フレームの JSON には、従来のキーに加えて `frame_idx`（フレーム番号）と `elapsed_sec`（動画先頭からの経過秒。`read()` 直後の `CAP_PROP_POS_MSEC` ÷ 1000）が入る。旧形式には入らない
+- 書き出し中の zip は `*.zip.tmp` で、閉じたときに `.zip` に改名する
 
 ## merge_halpe26.py
 
@@ -246,7 +262,7 @@ uv run python scripts/postprocess_track.py \
 
 ## postprocess_pink_id.py
 
-既存のHALPE 26 JSONと動画を入力とし、各人物BBのHSVピンクマスク比率ベースで「ピンク服の対象」BBを選択し、各personに `pink_id` フィールド（選択=1 / 非選択=-1）と `pink_ratio` フィールド（当該BBのHSVピンク画素比率、float、値域 [0.0, 1.0]、デバッグ用）を付与した新しいJSONを出力する。ViTPose推論・トラッカーは不要。feat-033 で追加、feat-039 で `pink_ratio` を追加、feat-046 で keypoint-rect ROI モードを追加、feat-053 で `--hsv-config`（HSV レンジ・閾値の JSON 外部化）を追加、feat-056 で確認動画 MP4 同時出力（pink_id 付与と同時に確認動画を出力。`visualize_patient_video.py` の描画関数を再利用し動画読み込みを 1 回に集約）を追加（bug-004 でデフォルトON化、`--no-visualize` で抑制）、feat-057 で `--out-dir` を任意化（未指定時は `--json-dir` から `<json-dir>_pink_id` を自動導出）。
+既存のHALPE 26 JSONと動画を入力とし、各人物BBのHSVピンクマスク比率ベースで「ピンク服の対象」BBを選択し、各personに `pink_id` フィールド（選択=1 / 非選択=-1）と `pink_ratio` フィールド（当該BBのHSVピンク画素比率、float、値域 [0.0, 1.0]、デバッグ用）を付与した新しいJSONを出力する。ViTPose推論・トラッカーは不要。feat-033 で追加、feat-039 で `pink_ratio` を追加、feat-046 で keypoint-rect ROI モードを追加、feat-053 で `--hsv-config`（HSV レンジ・閾値の JSON 外部化）を追加、feat-056 で確認動画 MP4 同時出力（pink_id 付与と同時に確認動画を出力。`visualize_patient_video.py` の描画関数を再利用し動画読み込みを 1 回に集約）を追加（bug-004 でデフォルトON化、`--no-visualize` で抑制）、feat-057 で `--out-dir` を任意化（未指定時は `--json-dir` から `<json-dir>_pink_id` を自動導出）、feat-063 で入力を 3 形式（上記「推定結果の形式」）に対応し、出力を `--json-format zip|dir`（既定 zip）で切り替えるようにした。
 
 参考元: `/home/sakagawa/Downloads/pink_tracker_jhub.py`（別プロジェクト）。`FIXED_HSV_RANGES` と `MIN_PINK_RATIO`（既定 0.03）は `--hsv-config`（JSON 設定ファイル）で対象ごとに差し替え可能（feat-053、未指定時は組み込み既定値）。`IOU_CONT_WEIGHT=0.05` は固定。
 
@@ -260,8 +276,9 @@ uv run python scripts/postprocess_pink_id.py \
 | 引数 | 型 | デフォルト | 説明 |
 |------|-----|-----------|------|
 | `--video` | str | (必須) | 動画ファイルパス |
-| `--json-dir` | str | (必須) | 入力HALPE 26 JSONディレクトリ |
-| `--out-dir` | str | (なし) | 出力JSONディレクトリ（`--json-dir`と異なるパスを指定）。未指定時は `<json-dir>_pink_id` を自動導出（feat-057） |
+| `--json-dir` | str | (必須) | 入力。新形式の zip のディレクトリ・旧形式のディレクトリ・旧形式の zip のいずれか（feat-063） |
+| `--out-dir` | str | (なし) | 出力ディレクトリ（`--json-dir`と異なるパスを指定）。未指定時は `<json-dir>_pink_id` を自動導出（feat-057。入力が旧形式の zip のときは末尾の `.zip` を除いてから付ける） |
+| `--json-format` | str | `zip` | 出力の形式（feat-063）: `zip`（`--out-dir` に新形式の zip）/ `dir`（`--out-dir` に 1 フレーム 1 ファイル。改修前と同じ中身で `frame_idx`・`elapsed_sec` を入れない） |
 | `--roi-mode` | str | `bb` | pink_ratio 計算に使う ROI。`bb`（既存挙動、人物 BB）または `keypoint-rect`（HALPE26 胴体 4 点の軸並行最小矩形、feat-046） |
 | `--kpt-conf-min` | float | `0.3` | keypoint-rect ROI で使うキーポイントの信頼度閾値、値域 `[0.0, 1.0]` |
 | `--min-roi-area` | int | `200` | keypoint-rect ROI の最低面積（px²）、値域 `>=1`。下回ったら `fail_area` として ratio=0.0 |
@@ -270,6 +287,13 @@ uv run python scripts/postprocess_pink_id.py \
 | `--visualize` / `--no-visualize` | flag | on | pink_id 付与と同時に確認動画 MP4 を出力（feat-056、bug-004 でデフォルトON）。`--no-visualize` で抑制。描画系引数は下記「確認動画の同時出力」参照 |
 
 出力JSONは入力JSONの全フィールド（`stable_id` を含む）を維持し、各personに `pink_id` フィールドを追加する。1フレーム内で `pink_id=1` となる人物は最大1人。`--roi-mode keypoint-rect` のときは追加で `roi_mode`（文字列 `"keypoint-rect"`）と `roi_bbox`（`[x1,y1,x2,y2]` または ROI 構築失敗時 `null`）を各 person に書き込む（`bb` モード時は書き込まない、既存 JSON と完全互換）。`keypoint-rect` モードではサマリ末尾に ROI 構築成功 / `fail_kpt`（信頼点 2 個未満）/ `fail_area`（面積 < `--min-roi-area`）の 3 統計を表示する。
+
+入出力の形式に関する挙動（feat-063）:
+
+- `--json-format zip` の出力は各フレームに `frame_idx`・`elapsed_sec` を持つ。入力が旧形式のときは公称 fps と経過時間を動画から求めて書く。入力が新形式の zip のときは入力の値を引き継ぎ、動画から求めた値と一致しなければ `ERROR: fps mismatch` / `ERROR: elapsed_sec mismatch` で止める（exit 1）
+- 解析できない JSON のフレームは `WARNING: Failed to parse {ファイル名}, treating as empty` を出し、人物のいないフレームとして続ける（改修前と同じ）
+- 旧形式のディレクトリに異なる接頭辞のファイルが混ざっているとき、入力を開けないときは `ERROR: Cannot read input ...` で止める
+- `--out-dir` に別の形式の出力（zip と 1 フレーム 1 ファイルの JSON）が残っているときは止める。消してから実行し直す
 
 ### HSV 設定ファイル（`--hsv-config`、feat-053）
 
@@ -406,7 +430,7 @@ uv run python scripts/visualize_patient_video.py \
 | 引数 | 型 | デフォルト | 説明 |
 |------|-----|-----------|------|
 | `--video` | str | (必須) | 入力動画ファイル |
-| `--json-dir` | str | (必須) | 入力JSONディレクトリ |
+| `--json-dir` | str | (必須) | 入力。新形式の zip のディレクトリ・旧形式のディレクトリ・旧形式の zip のいずれか（feat-063、上記「推定結果の形式」参照）。解析できない JSON のフレームは警告を出して人物のいないフレームとして描画を続ける |
 | `--out-dir` | str | `output` | 出力ディレクトリ |
 | `--id-type` | str | `pink_track_id` | ID種別: `pink_track_id` / `pink_id` / `track_id` |
 | `--mode` | str | `all` | 描画モード: `filter`（指定ID値のみ） / `all`（全BB色分け） |

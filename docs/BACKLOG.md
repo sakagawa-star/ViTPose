@@ -84,7 +84,7 @@ ViTPose++ MoEモデルを使い、HALPE 26相当のキーポイントをOpenPose
 
 | ID | Type | Title | Status |
 |----|------|-------|--------|
-| feat-063 | feat | 2D ポーズ推定結果のブロック圧縮 JSONL 形式への置き換え（1 動画 = 本体 + 索引。fps・フレーム番号・経過時間を保持。旧形式からの変換ツール、postprocess_pink_id.py と visualize_patient_video.py の新形式対応を含む） | In Progress |
+| feat-063 | feat | 2D ポーズ推定結果の zip 形式への置き換え（1 フレーム 1 JSON を一定フレーム数ごとの zip に格納。fps・フレーム番号・経過時間を保持。run_halpe26_pipeline_yolo11.py の zip 出力、postprocess_pink_id.py と visualize_patient_video.py の zip・旧形式の入力対応を含む。起票時のブロック圧縮 JSONL は 2026-12-10 に zip へ変更） | Closed |
 | update-002 | update | 開発テンプレート最新版の取り込み（2/2）: 開発フロー・Codex レビュー（Herdr 対話方式）・AGENTS.md・基準書の更新 | Closed |
 | update-001 | update | 開発テンプレート最新版の取り込み（1/2）: プロジェクト知識・完了履歴・技術スタック・BACKLOG の分離と整理（docs/PROJECT_KNOWLEDGE.md・docs/CHANGELOG.md 新設） | Closed |
 | feat-062 | feat | 2 パス推論構成のままポーズ推定を高速化（run_halpe26_pipeline_yolo11.py の WB+AIC ViTPose-H 推論。backbone fp16 + CUDA Graph を採用、flip test OFF / バッチ化 / CPU 後処理見直しは不採用） | Closed |
@@ -209,6 +209,7 @@ ViTPose++ MoEモデルを使い、HALPE 26相当のキーポイントをOpenPose
 | feat-062 | feat | 2 パス推論構成のままポーズ推定を高速化（backbone fp16 + CUDA Graph、scripts/pose_accel.py） | 2026-10-05 |
 | update-001 | update | 開発テンプレート最新版の取り込み（1/2）: プロジェクト知識・完了履歴・技術スタック・BACKLOG の分離と整理 | 2026-10-05 |
 | update-002 | update | 開発テンプレート最新版の取り込み（2/2）: 開発フロー・Codex レビュー（Herdr 対話方式）・AGENTS.md・基準書の更新 | 2026-10-05 |
+| feat-063 | feat | 2D ポーズ推定結果の zip 形式への置き換え（scripts/pose_zip.py） | 2026-12-11 |
 
 ## ステータス凡例
 
