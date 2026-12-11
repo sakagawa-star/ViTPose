@@ -1,0 +1,17 @@
+## compare-old
+実行: 2026-12-11 14:31:12 〜 14:32:45（入力: 基準実行の出力 / 改修後の旧形式の入力の出力）
+PASS O1 video_name matches old file prefix
+PASS O2 fps equals video fps
+PASS O3 frame index sets match
+PASS O4 records equal old JSON excluding frame_idx/elapsed_sec
+PASS O5 elapsed_sec equals acquired elapsed time
+PASS O6 visualization MD5 match
+ALL PASS
+
+## check-new
+実行: 2026-12-11 14:35:23 〜 14:36:05（入力: M6 の出力 / 改修後の新形式の入力の出力）
+PASS N1 video_name and fps match
+PASS N2 output file names match input zip names
+PASS N3 output equals input excluding added keys
+PASS N4 added keys present and pink_id valid
+ALL PASS

@@ -4,16 +4,16 @@
 
 入力:
   - 動画ファイル (MP4)
-  - HALPE 26 OpenPose JSON ディレクトリ（run_halpe26_pipeline_yolo11.py の出力）
+  - HALPE 26 OpenPose JSON の zip（run_halpe26_pipeline_yolo11.py の zip 出力のディレクトリ、または旧形式の JSON ディレクトリを zip にしたもの）
 
 処理:
   各フレームの各人物 BB について HSV ピンクマスクの画素比率を計算し、閾値超の候補
   の中から "比率 + IOU_CONT_WEIGHT * iou(prev_selected_bbox, bbox)" が最大の BB を
   対象として選択する。選択された BB を持つ人物に pink_id=1、それ以外に pink_id=-1
-  を付与した新しい JSON ディレクトリを出力する。
+  を付与した全データを出力する。
 
 出力:
-  指定した出力ディレクトリに、入力と同じ命名規約で JSON を書き出す。
+  指定した出力ディレクトリに、新形式の zip（pose_zip.py）で書き出す。
 """
 
 import argparse
@@ -22,6 +22,7 @@ import os
 import re
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import cv2
@@ -34,6 +35,7 @@ from visualize_patient_video import (  # noqa: E402
     filter_people,
     get_color_for_mode,
 )
+from pose_zip import PoseZipReader, PoseZipWriter  # noqa: E402
 
 # ---------------- Constants (pink_tracker_jhub.py からの流用) ----------------
 FIXED_HSV_RANGES: list[tuple[tuple[int, int, int], tuple[int, int, int]]] = [
@@ -292,41 +294,6 @@ def select_pink_bbox(
     return best_i
 
 
-# ---------------- I/O ----------------
-def load_json_frames(json_dir: str) -> dict[int, tuple[str, dict]]:
-    """JSON ディレクトリから全フレームの生 dict を読み込む。
-
-    Returns:
-        {frame_idx: (original_filename, content_dict)}
-    """
-    json_path = Path(json_dir)
-    json_files = sorted(json_path.glob("*.json"))
-    if not json_files:
-        print(f"ERROR: No JSON files found in {json_dir}")
-        sys.exit(1)
-
-    pattern = re.compile(r"_(\d{6})\.json$")
-    out: dict[int, tuple[str, dict]] = {}
-    for jf in json_files:
-        m = pattern.search(jf.name)
-        if m is None:
-            continue
-        fidx = int(m.group(1))
-        try:
-            with open(jf) as f:
-                content = json.load(f)
-        except json.JSONDecodeError:
-            print(f"WARNING: Failed to parse {jf.name}, treating as empty")
-            content = {"version": 1.3, "people": []}
-        out[fidx] = (jf.name, content)
-    return out
-
-
-def write_json_frame(out_path: str, data: dict) -> None:
-    with open(out_path, "w") as f:
-        json.dump(data, f)
-
-
 # ---------------- Main ----------------
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -334,14 +301,19 @@ def main() -> None:
     )
     parser.add_argument("--video", required=True, help="Input video file path")
     parser.add_argument(
-        "--json-dir", required=True, help="Input HALPE 26 JSON directory"
+        "--json-dir", required=True,
+        help=(
+            "Input HALPE 26 JSON: a directory of zip files, "
+            "or a zip of an old JSON directory"
+        ),
     )
     parser.add_argument(
         "--out-dir",
         default=None,
         help=(
-            "Output JSON directory (must differ from --json-dir). "
-            "If omitted, derived as '<json-dir>_pink_id'."
+            "Output directory for zip files (must differ from --json-dir). "
+            "If omitted, derived as '<json-dir>_pink_id' "
+            "(a trailing '.zip' of a zip file is removed)."
         ),
     )
     parser.add_argument(
@@ -434,7 +406,10 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.out_dir is None:
-        args.out_dir = os.path.normpath(args.json_dir) + "_pink_id"
+        base = os.path.normpath(args.json_dir)
+        if os.path.isfile(base) and base.endswith(".zip"):
+            base = base[:-4]
+        args.out_dir = base + "_pink_id"
         print(f"[INFO] --out-dir not specified, using derived path: {args.out_dir}")
 
     debug_flags = {
@@ -450,8 +425,6 @@ def main() -> None:
         print("ERROR: --out-dir must differ from --json-dir to prevent overwriting")
         sys.exit(1)
 
-    os.makedirs(args.out_dir, exist_ok=True)
-
     if args.vis_out_dir is None:
         args.vis_out_dir = os.path.dirname(os.path.normpath(args.out_dir)) or "."
 
@@ -465,13 +438,33 @@ def main() -> None:
         args.min_pink_ratio, config_min_pink_ratio
     )
 
-    frame_to_json = load_json_frames(args.json_dir)
-    print(f"Loaded {len(frame_to_json)} frames from JSON")
+    # 入力を開く (M4)
+    if not os.path.exists(args.json_dir):
+        print(f"ERROR: Input not found: {args.json_dir}")
+        sys.exit(1)
+    is_new = os.path.isdir(args.json_dir)
+    try:
+        reader = PoseZipReader(args.json_dir)
+    except (ValueError, OSError, zipfile.BadZipFile) as e:
+        print(f"ERROR: Cannot read input {args.json_dir}: {e}")
+        sys.exit(1)
+    kind = "zip directory" if is_new else "old-format zip"
+    print(
+        f"Input: {args.json_dir} ({kind}, video={reader.video_name}, "
+        f"frames {reader.first_frame}-{reader.last_frame})"
+    )
 
     cap = cv2.VideoCapture(args.video)
     if not cap.isOpened():
         print(f"ERROR: Cannot open video {args.video}")
         sys.exit(1)
+
+    cap_fps = cap.get(cv2.CAP_PROP_FPS)
+    video_fps = float(cap_fps) if cap_fps > 0 else None
+    if is_new and reader.fps != video_fps:
+        print(f"ERROR: fps mismatch: input {reader.fps}, video {video_fps}")
+        sys.exit(1)
+    out_fps = reader.fps if is_new else video_fps
 
     total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     progress_interval = max(1, total_frames // 10) if total_frames > 0 else 1
@@ -510,149 +503,179 @@ def main() -> None:
     prev_selected_bbox: tuple[int, int, int, int] | None = None
 
     frame_idx = 0
-    start_time = time.time()
+    video_name = reader.video_name
+    created = False
+    try:
+        with PoseZipWriter(args.out_dir, video_name, out_fps, overwrite=True) as store:
+            created = True
+            records = reader.iter_frames()
+            next_rec = next(records, None)
+            start_time = time.time()
 
-    while True:
-        ret, frame_bgr = cap.read()
-        if not ret:
-            if frame_idx == 0:
-                print("WARNING: Could not read any frame from video")
-            break
+            while True:
+                ret, frame_bgr = cap.read()
+                if not ret:
+                    if frame_idx == 0:
+                        print("WARNING: Could not read any frame from video")
+                    break
+                elapsed_sec = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
 
-        summary_total += 1
-        H, W = frame_bgr.shape[:2]
+                summary_total += 1
+                H, W = frame_bgr.shape[:2]
 
-        entry = frame_to_json.get(frame_idx)
-        if entry is None:
-            # JSONなしフレーム → 連続性切れ扱い
-            summary_json_missing += 1
-            if prev_selected_bbox is not None:
-                summary_breaks += 1
-            prev_selected_bbox = None
-            frame_idx += 1
-            continue
-
-        filename, content = entry
-        people = content.get("people", [])
-
-        bboxes: list[tuple[int, int, int, int] | None] = []
-        ratios: list[float] = []
-        roi_bboxes: list[tuple[int, int, int, int] | None] = []
-        for i, person in enumerate(people):
-            bb = person.get("bbox")
-            if bb is None or len(bb) != 4:
-                print(
-                    f"WARNING: Missing/invalid bbox in frame {frame_idx} person {i}"
-                )
-                bboxes.append(None)
-                ratios.append(0.0)
-                roi_bboxes.append(None)
-                continue
-            clipped = clip_bbox(tuple(bb), W, H)
-            bboxes.append(clipped)
-
-            if args.roi_mode == "bb":
-                cx1, cy1, cx2, cy2 = clipped
-                if cx2 <= cx1 or cy2 <= cy1:
-                    roi = np.zeros((0, 0, 3), dtype=np.uint8)
+                if next_rec is not None and next_rec["frame_idx"] == frame_idx:
+                    content = next_rec
+                    next_rec = next(records, None)
                 else:
-                    roi = frame_bgr[cy1:cy2, cx1:cx2]
-                ratios.append(compute_pink_ratio(roi, ranges=active_ranges))
-                roi_bboxes.append(None)
-            else:  # keypoint-rect
-                kpts_flat = person.get("pose_keypoints_2d", [])
-                roi_bbox, status = build_keypoint_rect_roi(
-                    kpts_flat, W, H,
-                    args.kpt_conf_min, args.min_roi_area,
-                )
-                stats_kpt[status] += 1
-                if roi_bbox is None:
-                    ratios.append(0.0)
-                    roi_bboxes.append(None)
+                    # JSONなしフレーム → 連続性切れ扱い
+                    summary_json_missing += 1
+                    if prev_selected_bbox is not None:
+                        summary_breaks += 1
+                    prev_selected_bbox = None
+                    frame_idx += 1
+                    continue
+
+                if is_new:
+                    if content["elapsed_sec"] != elapsed_sec:
+                        print(
+                            f"ERROR: elapsed_sec mismatch at frame {frame_idx}: "
+                            f"input {content['elapsed_sec']}, video {elapsed_sec}"
+                        )
+                        sys.exit(1)
                 else:
-                    rx1, ry1, rx2, ry2 = roi_bbox
-                    roi = frame_bgr[ry1:ry2, rx1:rx2]
-                    ratios.append(compute_pink_ratio(roi, ranges=active_ranges))
-                    roi_bboxes.append(roi_bbox)
+                    content["elapsed_sec"] = elapsed_sec
+                people = content.get("people", [])
 
-        sel_idx = select_pink_bbox(
-            bboxes, ratios, prev_selected_bbox, min_pink_ratio
-        )
+                bboxes: list[tuple[int, int, int, int] | None] = []
+                ratios: list[float] = []
+                roi_bboxes: list[tuple[int, int, int, int] | None] = []
+                for i, person in enumerate(people):
+                    bb = person.get("bbox")
+                    if bb is None or len(bb) != 4:
+                        print(
+                            f"WARNING: Missing/invalid bbox in frame {frame_idx} person {i}"
+                        )
+                        bboxes.append(None)
+                        ratios.append(0.0)
+                        roi_bboxes.append(None)
+                        continue
+                    clipped = clip_bbox(tuple(bb), W, H)
+                    bboxes.append(clipped)
 
-        # IoU 計算（現フレームのスコア計算で参照した prev_selected_bbox を使う）
-        ious: list[float | None] = []
-        for bb in bboxes:
-            if bb is None or prev_selected_bbox is None:
-                ious.append(None)
-            else:
-                ious.append(compute_iou(prev_selected_bbox, bb))
+                    if args.roi_mode == "bb":
+                        cx1, cy1, cx2, cy2 = clipped
+                        if cx2 <= cx1 or cy2 <= cy1:
+                            roi = np.zeros((0, 0, 3), dtype=np.uint8)
+                        else:
+                            roi = frame_bgr[cy1:cy2, cx1:cx2]
+                        ratios.append(compute_pink_ratio(roi, ranges=active_ranges))
+                        roi_bboxes.append(None)
+                    else:  # keypoint-rect
+                        kpts_flat = person.get("pose_keypoints_2d", [])
+                        roi_bbox, status = build_keypoint_rect_roi(
+                            kpts_flat, W, H,
+                            args.kpt_conf_min, args.min_roi_area,
+                        )
+                        stats_kpt[status] += 1
+                        if roi_bbox is None:
+                            ratios.append(0.0)
+                            roi_bboxes.append(None)
+                        else:
+                            rx1, ry1, rx2, ry2 = roi_bbox
+                            roi = frame_bgr[ry1:ry2, rx1:rx2]
+                            ratios.append(compute_pink_ratio(roi, ranges=active_ranges))
+                            roi_bboxes.append(roi_bbox)
 
-        # pink_id / pink_ratio / bb_index / iou_with_prev / selection_score 付与
-        for i, person in enumerate(people):
-            person["pink_id"] = 1 if i == sel_idx else -1
-            person["pink_ratio"] = ratios[i]
-            person["bb_index"] = i
-            person["iou_with_prev"] = ious[i]
-            person["selection_score"] = (
-                None if ious[i] is None
-                else ratios[i] + IOU_CONT_WEIGHT * ious[i]
-            )
-            if args.roi_mode == "keypoint-rect":
-                person["roi_mode"] = "keypoint-rect"
-                person["roi_bbox"] = (
-                    list(roi_bboxes[i]) if roi_bboxes[i] is not None else None
+                sel_idx = select_pink_bbox(
+                    bboxes, ratios, prev_selected_bbox, min_pink_ratio
                 )
 
-        # JSON 書き出し
-        out_path = os.path.join(args.out_dir, filename)
-        write_json_frame(out_path, content)
+                # IoU 計算（現フレームのスコア計算で参照した prev_selected_bbox を使う）
+                ious: list[float | None] = []
+                for bb in bboxes:
+                    if bb is None or prev_selected_bbox is None:
+                        ious.append(None)
+                    else:
+                        ious.append(compute_iou(prev_selected_bbox, bb))
 
-        # 確認動画への描画 (feat-056)
-        if writer is not None:
-            in_draw_range = frame_idx >= args.draw_start and (
-                args.draw_end == -1 or frame_idx <= args.draw_end
-            )
-            if in_draw_range:
-                draw_frame_number(frame_bgr, frame_idx)
-                visible = filter_people(
-                    people, "pink_id", args.vis_mode, args.vis_filter_values
-                )
-                for person in visible:
-                    id_value = person.get("pink_id", -1)
-                    color = get_color_for_mode(id_value, args.vis_mode)
-                    draw_person(
-                        frame_bgr, person, color, "pink_id",
-                        args.vis_kpt_thr, debug_flags,
+                # pink_id / pink_ratio / bb_index / iou_with_prev / selection_score 付与
+                for i, person in enumerate(people):
+                    person["pink_id"] = 1 if i == sel_idx else -1
+                    person["pink_ratio"] = ratios[i]
+                    person["bb_index"] = i
+                    person["iou_with_prev"] = ious[i]
+                    person["selection_score"] = (
+                        None if ious[i] is None
+                        else ratios[i] + IOU_CONT_WEIGHT * ious[i]
                     )
-                writer.write(frame_bgr)
+                    if args.roi_mode == "keypoint-rect":
+                        person["roi_mode"] = "keypoint-rect"
+                        person["roi_bbox"] = (
+                            list(roi_bboxes[i]) if roi_bboxes[i] is not None else None
+                        )
 
-        # 統計・前フレーム状態更新
-        if sel_idx is not None:
-            summary_selected += 1
-            selected_bbox = bboxes[sel_idx]
-            assert selected_bbox is not None
-            prev_selected_bbox = selected_bbox
-        else:
-            summary_no_candidate += 1
-            if prev_selected_bbox is not None:
-                summary_breaks += 1
-            prev_selected_bbox = None
+                # zip 書き出し
+                store.write(frame_idx, content["elapsed_sec"], content)
 
-        # 進捗表示
-        if frame_idx % progress_interval == 0:
-            if total_frames > 0:
-                pct = frame_idx / total_frames * 100
-                print(
-                    f"Processing frame {frame_idx:06d}/{total_frames} ({pct:.1f}%)"
+                # 確認動画への描画 (feat-056)
+                if writer is not None:
+                    in_draw_range = frame_idx >= args.draw_start and (
+                        args.draw_end == -1 or frame_idx <= args.draw_end
+                    )
+                    if in_draw_range:
+                        draw_frame_number(frame_bgr, frame_idx)
+                        visible = filter_people(
+                            people, "pink_id", args.vis_mode, args.vis_filter_values
+                        )
+                        for person in visible:
+                            id_value = person.get("pink_id", -1)
+                            color = get_color_for_mode(id_value, args.vis_mode)
+                            draw_person(
+                                frame_bgr, person, color, "pink_id",
+                                args.vis_kpt_thr, debug_flags,
+                            )
+                        writer.write(frame_bgr)
+
+                # 統計・前フレーム状態更新
+                if sel_idx is not None:
+                    summary_selected += 1
+                    selected_bbox = bboxes[sel_idx]
+                    assert selected_bbox is not None
+                    prev_selected_bbox = selected_bbox
+                else:
+                    summary_no_candidate += 1
+                    if prev_selected_bbox is not None:
+                        summary_breaks += 1
+                    prev_selected_bbox = None
+
+                # 進捗表示
+                if frame_idx % progress_interval == 0:
+                    if total_frames > 0:
+                        pct = frame_idx / total_frames * 100
+                        print(
+                            f"Processing frame {frame_idx:06d}/{total_frames} ({pct:.1f}%)"
+                        )
+                    else:
+                        print(f"Processing frame {frame_idx:06d}/?")
+
+                frame_idx += 1
+    except BaseException:
+        if created:
+            if os.path.isdir(args.out_dir):
+                pat = re.compile(
+                    re.escape(video_name) + r"_\d{8}(?:-\d{8})?\.zip(?:\.tmp)?"
                 )
-            else:
-                print(f"Processing frame {frame_idx:06d}/?")
-
-        frame_idx += 1
-
+                for name in os.listdir(args.out_dir):
+                    if pat.fullmatch(name):
+                        try:
+                            os.remove(os.path.join(args.out_dir, name))
+                        except OSError:
+                            pass
+        raise
     cap.release()
     if writer is not None:
         writer.release()
+    reader.close()
     elapsed = time.time() - start_time
     fps = summary_total / elapsed if elapsed > 0 else 0.0
 

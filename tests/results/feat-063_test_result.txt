@@ -3,39 +3,60 @@ platform linux -- Python 3.10.16, pytest-9.2.0, pluggy-1.7.0 -- /home/sakagawa/g
 cachedir: .pytest_cache
 rootdir: /home/sakagawa/git/ViTPose/tests/scripts
 configfile: pytest.ini
-collecting ... collected 32 items
+collecting ... collected 43 items
 
-tests/scripts/test_pose_zip.py::test_t1_files_and_entries PASSED         [  3%]
-tests/scripts/test_pose_zip.py::test_t2_header PASSED                    [  6%]
-tests/scripts/test_pose_zip.py::test_t3_gap PASSED                       [  9%]
-tests/scripts/test_pose_zip.py::test_t4_none_values PASSED               [ 12%]
-tests/scripts/test_pose_zip.py::test_t5_deflated PASSED                  [ 15%]
-tests/scripts/test_pose_zip.py::test_t6_no_frames PASSED                 [ 18%]
-tests/scripts/test_pose_zip.py::test_t7_forward PASSED                   [ 21%]
-tests/scripts/test_pose_zip.py::test_t8_range PASSED                     [ 25%]
-tests/scripts/test_pose_zip.py::test_t9_reverse PASSED                   [ 28%]
-tests/scripts/test_pose_zip.py::test_t10_get PASSED                      [ 31%]
-tests/scripts/test_pose_zip.py::test_t11_get_missing PASSED              [ 34%]
-tests/scripts/test_pose_zip.py::test_t12_properties PASSED               [ 37%]
-tests/scripts/test_pose_zip.py::test_t13_unzip PASSED                    [ 40%]
-tests/scripts/test_pose_zip.py::test_t14_old_zip PASSED                  [ 43%]
-tests/scripts/test_pose_zip.py::test_t15_wide_numbers PASSED             [ 46%]
-tests/scripts/test_pose_zip.py::test_t16_order PASSED                    [ 50%]
-tests/scripts/test_pose_zip.py::test_t17_existing PASSED                 [ 53%]
-tests/scripts/test_pose_zip.py::test_t18_frames_per_zip PASSED           [ 56%]
-tests/scripts/test_pose_zip.py::test_t19_conflicting_keys PASSED         [ 59%]
-tests/scripts/test_pose_zip.py::test_t20_video_name PASSED               [ 62%]
-tests/scripts/test_pose_zip.py::test_t21_frame_range PASSED              [ 65%]
-tests/scripts/test_pose_zip.py::test_t22_incomplete_output PASSED        [ 68%]
-tests/scripts/test_pose_zip.py::test_t23_empty_dir PASSED                [ 71%]
-tests/scripts/test_pose_zip.py::test_t24_invalid_outputs PASSED          [ 75%]
-tests/scripts/test_pose_zip.py::test_t25_new_zip_as_old PASSED           [ 78%]
-tests/scripts/test_pose_zip.py::test_t26_invalid_old_zips PASSED         [ 81%]
-tests/scripts/test_pose_zip.py::test_t27_missing_path PASSED             [ 84%]
-tests/scripts/test_pose_zip.py::test_t28_single_live_zipfile PASSED      [ 87%]
-tests/scripts/test_pose_zip.py::test_t29_rewrite PASSED                  [ 90%]
-tests/scripts/test_pose_zip.py::test_t30_io_error PASSED                 [ 93%]
-tests/scripts/test_pose_zip.py::test_t31_deleted_files PASSED            [ 96%]
+tests/scripts/test_pose_zip.py::test_t1_files_and_entries PASSED         [  2%]
+tests/scripts/test_pose_zip.py::test_t2_header PASSED                    [  4%]
+tests/scripts/test_pose_zip.py::test_t3_gap PASSED                       [  6%]
+tests/scripts/test_pose_zip.py::test_t4_none_values PASSED               [  9%]
+tests/scripts/test_pose_zip.py::test_t5_deflated PASSED                  [ 11%]
+tests/scripts/test_pose_zip.py::test_t6_no_frames PASSED                 [ 13%]
+tests/scripts/test_pose_zip.py::test_t7_forward PASSED                   [ 16%]
+tests/scripts/test_pose_zip.py::test_t8_range PASSED                     [ 18%]
+tests/scripts/test_pose_zip.py::test_t9_reverse PASSED                   [ 20%]
+tests/scripts/test_pose_zip.py::test_t10_get PASSED                      [ 23%]
+tests/scripts/test_pose_zip.py::test_t11_get_missing PASSED              [ 25%]
+tests/scripts/test_pose_zip.py::test_t12_properties PASSED               [ 27%]
+tests/scripts/test_pose_zip.py::test_t13_unzip PASSED                    [ 30%]
+tests/scripts/test_pose_zip.py::test_t14_old_zip PASSED                  [ 32%]
+tests/scripts/test_pose_zip.py::test_t15_wide_numbers PASSED             [ 34%]
+tests/scripts/test_pose_zip.py::test_t16_order PASSED                    [ 37%]
+tests/scripts/test_pose_zip.py::test_t17_existing PASSED                 [ 39%]
+tests/scripts/test_pose_zip.py::test_t18_frames_per_zip PASSED           [ 41%]
+tests/scripts/test_pose_zip.py::test_t19_conflicting_keys PASSED         [ 44%]
+tests/scripts/test_pose_zip.py::test_t20_video_name PASSED               [ 46%]
+tests/scripts/test_pose_zip.py::test_t21_frame_range PASSED              [ 48%]
+tests/scripts/test_pose_zip.py::test_t22_incomplete_output PASSED        [ 51%]
+tests/scripts/test_pose_zip.py::test_t23_empty_dir PASSED                [ 53%]
+tests/scripts/test_pose_zip.py::test_t24_invalid_outputs PASSED          [ 55%]
+tests/scripts/test_pose_zip.py::test_t25_new_zip_as_old PASSED           [ 58%]
+tests/scripts/test_pose_zip.py::test_t26_invalid_old_zips PASSED         [ 60%]
+tests/scripts/test_pose_zip.py::test_t27_missing_path PASSED             [ 62%]
+tests/scripts/test_pose_zip.py::test_t28_single_live_zipfile PASSED      [ 65%]
+tests/scripts/test_pose_zip.py::test_t29_rewrite PASSED                  [ 67%]
+tests/scripts/test_pose_zip.py::test_t30_io_error PASSED                 [ 69%]
+tests/scripts/test_pose_zip.py::test_t31_deleted_files PASSED            [ 72%]
+tests/scripts/test_postprocess_pink_id.py::test_p1_new_input PASSED      [ 74%]
+tests/scripts/test_postprocess_pink_id.py::test_p2_default_outputs PASSED [ 76%]
+tests/scripts/test_postprocess_pink_id.py::test_p3_keypoint_rect PASSED  [ 79%]
+tests/scripts/test_postprocess_pink_id.py::test_p4_old_input PASSED      [ 81%]
+tests/scripts/test_postprocess_pink_id.py::test_p5_input_missing PASSED  [ 83%]
+tests/scripts/test_postprocess_pink_id.py::test_p6_same_dir PASSED       [ 86%]
+tests/scripts/test_postprocess_pink_id.py::test_p7_old_json_dir PASSED   [ 88%]
+tests/scripts/test_postprocess_pink_id.py::test_p8_replace_existing PASSED [ 90%]
+tests/scripts/test_postprocess_pink_id.py::test_p9_fps_mismatch PASSED   [ 93%]
+tests/scripts/test_postprocess_pink_id.py::test_p10_elapsed_mismatch PASSED [ 95%]
+tests/scripts/test_postprocess_pink_id.py::test_p11_exception_cleanup PASSED [ 97%]
 tests/scripts/test_smoke.py::test_smoke PASSED                           [100%]
 
-============================== 32 passed in 0.09s ==============================
+=============================== warnings summary ===============================
+.venv/lib/python3.10/site-packages/mmcv/__init__.py:20
+  /home/sakagawa/git/ViTPose/.venv/lib/python3.10/site-packages/mmcv/__init__.py:20: UserWarning: On January 1, 2023, MMCV will release v2.0.0, in which it will remove components related to the training process and add a data transformation module. In addition, it will rename the package names mmcv to mmcv-lite and mmcv-full to mmcv. See https://github.com/open-mmlab/mmcv/blob/master/docs/en/compatibility.md for more details.
+    warnings.warn(
+
+.venv/lib/python3.10/site-packages/torch/jit/_script.py:1488: 16 warnings
+  /home/sakagawa/git/ViTPose/.venv/lib/python3.10/site-packages/torch/jit/_script.py:1488: DeprecationWarning: `torch.jit.script` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 43 passed, 17 warnings in 3.24s ========================
