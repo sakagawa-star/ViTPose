@@ -2,7 +2,7 @@
 
 ## ステータス
 
-In Progress（2026-12-07 起票。2026-12-10 に形式を zip に替えるロードマップの改訂のレビュー中）
+In Progress（2026-12-07 起票。2026-12-10 に形式を zip に替えるロードマップの改訂を承認。M6 完了。次は M4）
 
 ## 概要
 
@@ -23,10 +23,10 @@ In Progress（2026-12-07 起票。2026-12-10 に形式を zip に替えるロー
 | M2 | ブロック行数と経過時間の取得方法の決定 | `m2-block-size-and-time/` | 完了（経過時間の取得方法は引き続き使う） |
 | M3 | 旧形式からの変換ツール | `m3-converter/` | 中止（2026-12-10。形式を zip に替え、旧形式の zip をそのまま読むことにしたため） |
 | M3b | 変換の結果の確認ツール | `m3b-check-tool/` | 中止（2026-12-10。M3 の中止に伴う。フォルダは作っていない） |
-| M3c | zip の形式の共通読み書きモジュール | `m3c-zip-module/` | 未着手 |
+| M3c | zip の形式の共通読み書きモジュール | `m3c-zip-module/` | 完了 |
 | M4 | `postprocess_pink_id.py` の新形式対応 | `m4-pink-id/` | 未着手（2026-12-09 に作った文書は M4 の着手時に作り直す） |
 | M5 | `visualize_patient_video.py` の新形式対応 | `m5-visualize/` | 未着手 |
-| M6 | ViTPose パイプラインの新形式出力 | `m6-pipeline-output/` | 未着手 |
+| M6 | ViTPose パイプラインの新形式出力 | `m6-pipeline-output/` | 完了 |
 
 ## 実施記録
 
@@ -89,3 +89,18 @@ In Progress（2026-12-07 起票。2026-12-10 に形式を zip に替えるロー
 | 2026-12-10 | M3 の手動テストで、利用者が新形式（本体と索引の 2 ファイル、専用の道具がないと中身を見られない）は使いにくいと指摘。候補（zip・SQLite 等）を測定し、利用者の決定で形式を zip（1 フレーム 1 エントリ、8 桁のフレーム番号、一定のフレーム数で分割、`header.json`）に替え、変換ツールをやめて旧形式の zip をそのまま読むことにした。M3・M3b を中止し、M3c を追加するロードマップの改訂を作成 | 中止・再計画 | 利用者 | `investigation.md` イテレーション3、`concept.md` 8 節、`roadmap.md` |
 | 2026-12-10 | 改訂した `roadmap.md`（zip の形式）の Codex レビュー（codex-35〜37）。A で中 2 件（A14 の本番データの zip の中のディレクトリ名、M5 の旧形式の zip）を反映し、全文ゲート C（codex-37）で高・中ゼロに収束 | 収束 | — | `reviews/` |
 | 2026-12-10 | 改訂した `roadmap.md` の人レビューで、利用者が ViTPose の出力（M6）を先にすることと、出力を zip の形式と旧形式に切り替えるオプションを設けて残すことを指示。順序を M3c → M6 → M4 → M5 に改訂 | 修正 | 利用者 | `roadmap.md`、`concept.md` G7 |
+| 2026-12-10 | 人レビューの指示を反映した `roadmap.md` の Codex 解消確認（codex-38）で高・中ゼロに収束し、利用者が人レビューで承認 | 承認 | 利用者 | `roadmap.md`、`reviews/codex-38.result.md` |
+| 2026-12-10 | M3c の `requirements.md` / `design.md` を作成。利用者の決定: zip 1 個に 36,000 フレーム、出力ディレクトリ `{--out-dir}/{動画名}_zip/`、zip の名前 `{動画名}_{最初 8 桁}-{最後 8 桁}.zip`、中のディレクトリ `{動画名}_{最初 8 桁}/`、値は確定してから書く（`header.json` は zip を閉じる直前、zip の名前は閉じた後に付ける） | — | 利用者 | `m3c-zip-module/requirements.md` 3 節 |
+| 2026-12-10 | M3c 文書の Codex レビュー（codex-39〜43）。A・B で中 2 件（メモリの要求と部分の一覧の区別、イテレータが持つフレームの一覧）、全文ゲート C（codex-42）で中 1 件（閉じた `ZipFile` の目次が残る）を反映し、C の後の B（codex-43）で高・中ゼロに収束 | 収束 | — | `reviews/` |
+| 2026-12-10 | M3c 文書の人レビュー | 承認 | 利用者 | `m3c-zip-module/` |
+| 2026-12-10 | M3c 実装（Sonnet）。`scripts/pose_zip.py` を作成し、`pose_store.py`・`convert_json_to_pose_store.py` とそれらのテストを削除。自動テスト 32 passed。本番データの zip（旧形式）を全件読み、97,095 フレーム（0〜97,094 の連続）・公称 fps `None` を確認。手動テスト（ステップ 7）待ち | 実装完了 | — | `m3c-zip-module/prod_check.txt`、`tests/results/feat-063_test_result.txt` |
+| 2026-12-10 | M3c 完了の承認（手動テストで問題なし。共通モジュール `scripts/pose_zip.py`） | 完了 | 利用者 | `m3c-zip-module/` |
+| 2026-12-10 | M6 の `requirements.md` / `design.md` を作成。利用者の決定: JSON 出力の既定を zip にし、旧形式はオプション（`--json-format dir`）で選ぶ | — | 利用者 | `m6-pipeline-output/requirements.md` 3 節 |
+| 2026-12-10 | M6 文書の Codex レビュー（codex-44〜45）。A・全文ゲート C とも指摘なしで収束 | 収束 | — | `reviews/` |
+| 2026-12-10 | M6 文書の人レビュー、および確認の推論（CPU 3 回・GPU 3 回）の実行の承認 | 承認 | 利用者 | `m6-pipeline-output/` |
+| 2026-12-10 | M6 実装（Sonnet）。`run_halpe26_pipeline_yolo11.py` に `--json-format zip|dir`（既定 zip）を追加。確認用クリップ（30 フレーム、CPU）で旧形式出力が改修前とバイト一致、zip の中身が改修前の JSON と一致、fps・経過時間・動画名が動画と一致、旧形式出力を `postprocess_pink_id.py` に通せることを確認（K1〜K8）。`camSony1_S` 全体（900 フレーム、GPU）で zip 1 個・900 フレーム・fps 30.0（F1〜F3）。`--help`・引数の誤り・`--mode video` も PASS。自動テスト 32 passed。手動テスト（ステップ 7）待ち | 実装完了 | — | `m6-pipeline-output/check_result.txt` |
+| 2026-12-10 | M6 の手動テストで、利用者が既定の区切りフレーム数 36,000 での分割を確かめていないことを指摘。利用者の選択で `camSony1_L` 全体（321,239 フレーム）を処理して確かめることにし、`investigation.md` イテレーション4 を追記、`requirements.md` FR-002 基準 8 と `design.md` 5.4・7.3 手順 11 を追加 | 差し戻し | 利用者 | `investigation.md` イテレーション4 |
+| 2026-12-10 | M6 差し戻しの文書の Codex レビュー（codex-46〜47）。A・全文ゲート C とも指摘なしで収束 | 収束 | — | `reviews/` |
+| 2026-12-10 | M6 差し戻しの文書の人レビュー、および `camSony1_L` 全体の処理（GPU、長時間）の実行の承認 | 承認 | 利用者 | `investigation.md` イテレーション4 |
+| 2026-12-10 | M6 差し戻しの実行。`check-split` を追加し（Sonnet）、`camSony1_L` 全体（321,239 フレーム、GPU、14:34〜18:43）を処理。zip 9 個（`camSony1_L_00000000-00035999.zip` 〜 `camSony1_L_00288000-00321238.zip`）、header・エントリ数・frame_idx の連続・elapsed_sec の一致（S1〜S5）が ALL PASS。手動テスト（ステップ 7）待ち | 実装完了 | — | `m6-pipeline-output/check_result.txt` 手順 11 |
+| 2026-12-11 | M6 の手動テスト（ステップ 7）。差し戻し後の確認（手順 11）を含めて合格 | 承認 | 利用者 | `m6-pipeline-output/check_result.txt` |

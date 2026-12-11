@@ -65,6 +65,7 @@ from merge_halpe26 import (merge_to_halpe26, draw_halpe26, draw_bbox,
                             AIC_CONFIG, AIC_CHECKPOINT)
 from halpe26_to_openpose import halpe26_to_openpose_json
 from pose_accel import accelerate_pose_model
+from pose_zip import PoseZipWriter
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +248,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--mode', type=str, default='both',
                         choices=['both', 'video', 'json'],
                         help='Output mode: both, video, json')
+    parser.add_argument('--json-format', type=str, default='zip',
+                        choices=['zip', 'dir'],
+                        help='JSON output format: zip (default; {out-dir}/{video}_zip/, '
+                             'one JSON per frame in zip files) or dir (one file per frame '
+                             'in {out-dir}/{video}_json/) (feat-063)')
     parser.add_argument('--bbox-thr', type=float, default=0.3,
                         help='Bounding box score threshold for person detection (default: 0.3)')
     parser.add_argument('--oks-thr', type=float, default=0.5,
@@ -281,6 +287,8 @@ def main() -> None:
     do_video = args.mode in ('both', 'video')
     do_json = args.mode in ('both', 'json')
     print(f'Output mode: {args.mode}')
+    if do_json:
+        print(f'JSON format: {args.json_format}')
     print(f'Detector: YOLO11x')
     print(f'Bbox threshold: {args.bbox_thr}, OKS dedup threshold: {args.oks_thr}')
 
@@ -334,6 +342,7 @@ def main() -> None:
     # 4. Create output targets
     writer = None
     json_dir = None
+    zip_writer = None
     out_path = None
     if do_video:
         out_name = f'vis_halpe26_{os.path.basename(args.video)}'
@@ -341,8 +350,13 @@ def main() -> None:
         fourcc = cv2.VideoWriter_fourcc(*'mp4v')
         writer = cv2.VideoWriter(out_path, fourcc, fps, (width, height))
     if do_json:
-        json_dir = os.path.join(args.out_dir, f'{video_stem}_json')
-        os.makedirs(json_dir, exist_ok=True)
+        if args.json_format == 'dir':
+            json_dir = os.path.join(args.out_dir, f'{video_stem}_json')
+            os.makedirs(json_dir, exist_ok=True)
+        else:
+            json_dir = os.path.join(args.out_dir, f'{video_stem}_zip')
+            zip_fps = float(fps) if fps > 0 else None
+            zip_writer = PoseZipWriter(json_dir, video_stem, zip_fps, overwrite=True)
 
     # 5. Frame loop
     if args.profile:
@@ -361,6 +375,7 @@ def main() -> None:
         ret, frame = cap.read()
         if not ret:
             break
+        elapsed_sec = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
         if args.profile:
             profile['read'] += time.time() - t
 
@@ -490,9 +505,12 @@ def main() -> None:
                                                      bbox_scores=bbox_scores,
                                                      bboxes=bboxes,
                                                      fallback_flags=fallback_flags)
-            json_path = os.path.join(json_dir, f'{video_stem}_{frame_idx:06d}.json')
-            with open(json_path, 'w') as f:
-                json.dump(openpose_dict, f)
+            if zip_writer is not None:
+                zip_writer.write(frame_idx, elapsed_sec, openpose_dict)
+            else:
+                json_path = os.path.join(json_dir, f'{video_stem}_{frame_idx:06d}.json')
+                with open(json_path, 'w') as f:
+                    json.dump(openpose_dict, f)
             if args.profile:
                 profile['json'] += time.time() - t
 
@@ -507,11 +525,16 @@ def main() -> None:
     cap.release()
     if writer is not None:
         writer.release()
+    if zip_writer is not None:
+        zip_writer.close()
 
     if do_video:
         print(f'Saved: {out_path} ({frame_idx} frames)')
     if do_json:
-        print(f'Saved {frame_idx} JSON files to {json_dir}')
+        if zip_writer is not None:
+            print(f'Saved {frame_idx} frames to {json_dir} (zip)')
+        else:
+            print(f'Saved {frame_idx} JSON files to {json_dir}')
 
     if fallback_roi is not None:
         print(f'Fallback applied to {fallback_count} / {frame_idx} frames')
