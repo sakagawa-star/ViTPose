@@ -1,6 +1,6 @@
 """2D ポーズ推定結果の zip 形式（1 フレーム 1 JSON を zip に入れたもの）の読み書きモジュール。
 
-新形式の zip は出力ディレクトリに並べ、旧形式の zip（旧形式のディレクトリを丸ごと zip にしたもの）も
+新形式の zip は出力ディレクトリに並べ、旧形式の zip（旧形式のディレクトリを丸ごと zip にしたもの）と旧形式のディレクトリも
 同じ読み出し器で読める。標準ライブラリのみを使う。
 """
 
@@ -9,7 +9,7 @@ import json
 import os
 import re
 import zipfile
-from typing import Iterator
+from typing import Callable, Iterator
 
 DEFAULT_FRAMES_PER_ZIP: int = 36000
 COMPRESS_LEVEL: int = 6
@@ -151,9 +151,9 @@ class PoseZipWriter:
 
 
 class PoseZipReader:
-    """新形式の出力ディレクトリ、または旧形式の zip からフレームレコードを読む。"""
+    """新形式の出力ディレクトリ、旧形式の zip、または旧形式のディレクトリからフレームレコードを読む。"""
 
-    def __init__(self, path: str) -> None:
+    def __init__(self, path: str, on_bad_json: Callable[[str, int], None] | None = None) -> None:
         if not os.path.exists(path):
             raise FileNotFoundError(path)
         self._path = path
@@ -161,15 +161,31 @@ class PoseZipReader:
         self._cache_i: int | None = None
         self._cache_zf: zipfile.ZipFile | None = None
         self._cache_frames: list[tuple[int, str]] | None = None
-        self._old = not os.path.isdir(path)
+        self._on_bad_json = on_bad_json
+        self._dir_frames: list[tuple[int, str]] | None = None
         self._parts: list[tuple[str, int, int]] = []
         self._firsts: list[int] = []
         self._video = ""
         self._fps: float | None = None
-        if self._old:
+        names: list[str] = []
+        if not os.path.isdir(path):
+            self._kind = "old_zip"
+        else:
+            names = sorted(os.listdir(path))
+            has_zip = any(_ZIP_NAME_RE.fullmatch(n) or _TMP_NAME_RE.fullmatch(n)
+                          for n in names)
+            has_json = any(_OLD_JSON_RE.fullmatch(n) and os.path.isfile(os.path.join(path, n))
+                           for n in names)
+            if has_zip and has_json:
+                raise ValueError(f"both zip files and json frames in: {path}")
+            self._kind = "old_dir" if has_json else "new"
+        self._old = self._kind != "new"
+        if self._kind == "new":
+            self._init_new()
+        elif self._kind == "old_zip":
             self._init_old()
         else:
-            self._init_new()
+            self._init_old_dir(names)
         self._firsts = [p[1] for p in self._parts]
 
     # ---- 初期化 ----
@@ -220,6 +236,26 @@ class PoseZipReader:
         self._cache_i = 0
         self._cache_zf = zf
         self._cache_frames = frames
+
+    def _init_old_dir(self, names: list[str]) -> None:
+        found = []
+        for name in names:
+            m = _OLD_JSON_RE.fullmatch(name)
+            if m is None or not os.path.isfile(os.path.join(self._path, name)):
+                continue
+            found.append((int(m.group("frame")), name, m.group("prefix")))
+        if len({f[2] for f in found}) >= 2:
+            raise ValueError(f"multiple prefixes in directory: {self._path}")
+        seen = set()
+        for f in found:
+            if f[0] in seen:
+                raise ValueError(f"duplicate frame number {f[0]} in directory: {self._path}")
+            seen.add(f[0])
+        frames = sorted(((f[0], f[1]) for f in found), key=lambda t: t[0])
+        self._video = found[0][2]
+        self._fps = None
+        self._parts = [(self._path, frames[0][0], frames[-1][0])]
+        self._dir_frames = frames
 
     def _scan_old(self, zf: zipfile.ZipFile) -> tuple[list[tuple[int, str]], str]:
         path = self._path
@@ -281,7 +317,9 @@ class PoseZipReader:
             raise
         return zf, frames, fps
 
-    def _open_part(self, i: int) -> tuple[zipfile.ZipFile, list[tuple[int, str]]]:
+    def _open_part(self, i: int) -> tuple[zipfile.ZipFile | None, list[tuple[int, str]]]:
+        if self._kind == "old_dir":
+            return None, self._dir_frames
         if self._cache_i == i and self._cache_zf is not None:
             return self._cache_zf, self._cache_frames
         if self._cache_zf is not None:
@@ -309,11 +347,14 @@ class PoseZipReader:
         if self._closed:
             raise ValueError("reader is closed")
 
-    def _decode(self, zf: zipfile.ZipFile, name: str, n: int) -> dict:
+    def _decode(self, data: bytes, name: str, n: int) -> dict:
         try:
-            obj = json.loads(zf.read(name))
+            obj = json.loads(data)
         except (json.JSONDecodeError, UnicodeDecodeError):
-            raise ValueError(f"cannot parse json: {name}") from None
+            if self._on_bad_json is None:
+                raise ValueError(f"cannot parse json: {name}") from None
+            self._on_bad_json(name, n)
+            return {"version": 1.3, "people": [], "frame_idx": n, "elapsed_sec": None}
         if not isinstance(obj, dict):
             raise ValueError(f"frame is not a json object: {name}")
         if self._old:
@@ -326,8 +367,16 @@ class PoseZipReader:
         return obj
 
     def _read_frame(self, i: int, name: str, n: int) -> dict:
-        zf = self._open_part(i)[0]
-        return self._decode(zf, name, n)
+        if self._kind == "old_dir":
+            with open(os.path.join(self._path, name), "rb") as f:
+                data = f.read()
+        else:
+            data = self._open_part(i)[0].read(name)
+        return self._decode(data, name, n)
+
+    @property
+    def format_kind(self) -> str:
+        return self._kind
 
     @property
     def video_name(self) -> str:
@@ -400,6 +449,12 @@ class PoseZipReader:
         _, first, last = self._parts[i]
         if not first <= frame_idx <= last:
             return None
+        if self._kind == "old_dir":
+            frames = self._dir_frames
+            k = bisect.bisect_left(frames, (frame_idx, ""))
+            if k >= len(frames) or frames[k][0] != frame_idx:
+                return None
+            return self._read_frame(0, frames[k][1], frame_idx)
         zf, frames = self._open_part(i)
         if self._old:
             k = bisect.bisect_left(frames, (frame_idx, ""))
@@ -412,7 +467,7 @@ class PoseZipReader:
             zf.getinfo(name)
         except KeyError:
             return None
-        return self._decode(zf, name, frame_idx)
+        return self._decode(zf.read(name), name, frame_idx)
 
     def close(self) -> None:
         if self._closed:
@@ -422,6 +477,7 @@ class PoseZipReader:
         self._cache_i = None
         self._cache_zf = None
         self._cache_frames = None
+        self._dir_frames = None
         self._closed = True
 
     def __enter__(self) -> "PoseZipReader":

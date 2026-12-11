@@ -43,6 +43,23 @@ def make_old_zip(path, names_and_frames, dir_entries=()):
             zf.writestr(name, obj if isinstance(obj, str) else json.dumps(obj))
 
 
+def make_old_dir(d, names_and_frames):
+    d = Path(d)
+    d.mkdir(parents=True)
+    for name, obj in names_and_frames:
+        (d / name).write_text(obj if isinstance(obj, str) else json.dumps(obj))
+
+
+def break_new_entry(zip_path, entry_name):
+    with zipfile.ZipFile(zip_path) as zf:
+        items = [(n, zf.read(n)) for n in zf.namelist()]
+    with zipfile.ZipFile(zip_path + ".new", "w", zipfile.ZIP_DEFLATED) as zf:
+        for n, data in items:
+            zf.writestr(n, "{broken" if n == entry_name else data,
+                        compress_type=zipfile.ZIP_DEFLATED)
+    os.replace(zip_path + ".new", zip_path)
+
+
 @pytest.fixture
 def std(tmp_path):
     out = tmp_path / "out"
@@ -364,3 +381,81 @@ def test_t31_deleted_files():
                 "tests/scripts/test_pose_store.py",
                 "tests/scripts/test_convert_json_to_pose_store.py"):
         assert not (root / rel).exists()
+
+
+def test_t32_old_dir(tmp_path):
+    d = tmp_path / "x_json"
+    make_old_dir(d, [(f"x_{i:06d}.json", make_frame(i)) for i in range(12)]
+                 + [("readme.txt", "memo")])
+    (d / "sub").mkdir()
+    (d / "sub" / "x_000099.json").write_text(json.dumps(make_frame(99)))
+    exp = [{**make_frame(i), "frame_idx": i, "elapsed_sec": None} for i in range(12)]
+    with PoseZipReader(str(d)) as r:
+        assert list(r.iter_frames()) == exp
+        assert list(r.iter_frames_reverse()) == exp[::-1]
+        assert r.get(0) == exp[0]
+        assert r.get(5) == exp[5]
+        assert r.get(11) == exp[11]
+        assert r.get(12) is None
+        assert frame_numbers(r.iter_frames(3, 5)) == [3, 4, 5]
+        assert r.video_name == "x"
+        assert r.fps is None
+        assert r.first_frame == 0
+        assert r.last_frame == 11
+        assert r.format_kind == "old_dir"
+
+
+def test_t33_format_kind(std, tmp_path):
+    with PoseZipReader(str(std)) as r:
+        assert r.format_kind == "new"
+    p = tmp_path / "old.zip"
+    make_old_zip(p, [(f"x_json/x_{i:06d}.json", make_frame(i)) for i in range(3)])
+    with PoseZipReader(str(p)) as r:
+        assert r.format_kind == "old_zip"
+
+
+def test_t34_invalid_dirs(tmp_path):
+    make_old_dir(tmp_path / "a", [("x_000000.json", {}), ("y_000001.json", {})])
+    make_old_dir(tmp_path / "b", [("x_000001.json", {}), ("x_0000001.json", {})])
+    write_frames(tmp_path / "c", list(range(10)))
+    (tmp_path / "c" / "v_000000.json").write_text("{}")
+    for name in ("a", "b", "c"):
+        with pytest.raises(ValueError):
+            PoseZipReader(str(tmp_path / name))
+
+
+def make_broken_inputs(tmp_path):
+    write_frames(tmp_path / "n", list(range(6)))
+    break_new_entry(str(tmp_path / "n" / "v_00000000-00000005.zip"), "v_00000000/v_00000003.json")
+    make_old_zip(tmp_path / "o.zip",
+                 [(f"x_json/x_{i:06d}.json", "{broken" if i == 3 else make_frame(i))
+                  for i in range(6)])
+    make_old_dir(tmp_path / "d",
+                 [(f"x_{i:06d}.json", "{broken" if i == 3 else make_frame(i))
+                  for i in range(6)])
+    return [(tmp_path / "n", "v_00000000/v_00000003.json"),
+            (tmp_path / "o.zip", "x_json/x_000003.json"),
+            (tmp_path / "d", "x_000003.json")]
+
+
+def test_t35_on_bad_json(tmp_path):
+    empty = {"version": 1.3, "people": [], "frame_idx": 3, "elapsed_sec": None}
+    for path, entry in make_broken_inputs(tmp_path):
+        calls = []
+        with PoseZipReader(str(path), on_bad_json=lambda name, n: calls.append((name, n))) as r:
+            recs = list(r.iter_frames())
+            assert [x["frame_idx"] for x in recs] == [0, 1, 2, 3, 4, 5]
+            assert recs[3] == empty
+            assert recs[4]["people"] == make_frame(4)["people"]
+            assert calls == [(entry, 3)]
+            assert r.get(3) == empty
+            assert len(calls) == 2
+
+
+def test_t36_bad_json_without_callback(tmp_path):
+    for path, _ in make_broken_inputs(tmp_path):
+        with PoseZipReader(str(path)) as r:
+            with pytest.raises(ValueError):
+                list(r.iter_frames())
+            with pytest.raises(ValueError):
+                r.get(3)

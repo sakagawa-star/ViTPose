@@ -1,0 +1,30 @@
+# feat-063 M4b フェーズ B の確認結果（2026-12-11）
+
+## 確認 1（旧形式のディレクトリ → dir）
+
+```
+PASS D1 directory entry names match
+PASS D2 file bytes match
+PASS D3 visualization MD5 match
+ALL PASS
+```
+
+## 確認 2（旧形式のディレクトリ → zip）
+
+```
+PASS O1 video_name matches old file prefix
+PASS O2 fps equals video fps
+PASS O3 frame index sets match
+PASS O4 records equal old JSON excluding frame_idx/elapsed_sec
+PASS O5 elapsed_sec equals acquired elapsed time
+PASS O6 visualization MD5 match
+ALL PASS
+```
+
+## 確認 3（M6 の旧形式の出力 → dir）
+
+```
+PASS D1 directory entry names match
+PASS D2 file bytes match
+ALL PASS
+```

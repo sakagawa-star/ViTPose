@@ -4,7 +4,7 @@
 
 入力:
   - 動画ファイル (MP4)
-  - HALPE 26 OpenPose JSON の zip（run_halpe26_pipeline_yolo11.py の zip 出力のディレクトリ、または旧形式の JSON ディレクトリを zip にしたもの）
+  - HALPE 26 OpenPose JSON（run_halpe26_pipeline_yolo11.py の zip 出力のディレクトリ、旧形式の JSON ディレクトリ、または旧形式の JSON ディレクトリを zip にしたもの）
 
 処理:
   各フレームの各人物 BB について HSV ピンクマスクの画素比率を計算し、閾値超の候補
@@ -13,10 +13,11 @@
   を付与した全データを出力する。
 
 出力:
-  指定した出力ディレクトリに、新形式の zip（pose_zip.py）で書き出す。
+  指定した出力ディレクトリに、新形式の zip（pose_zip.py。既定）または旧形式の JSON（--json-format dir）で書き出す。
 """
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -48,6 +49,10 @@ IOU_CONT_WEIGHT: float = 0.05
 
 # HALPE 26 の胴体キーポイント (LShoulder, RShoulder, LHip, RHip)
 TORSO_KEYPOINT_INDICES: tuple[int, int, int, int] = (5, 6, 11, 12)
+
+# 出力先に残る別の形式の出力の判定 (feat-063 M4b)
+OLD_JSON_NAME_RE = re.compile(r"^(.+)_(\d{6,})\.json$")
+ZIP_NAME_RE = re.compile(r"^.+_\d{8}(?:-\d{8})?\.zip(?:\.tmp)?$")
 
 
 # ---------------- argparse type checkers ----------------
@@ -304,16 +309,23 @@ def main() -> None:
         "--json-dir", required=True,
         help=(
             "Input HALPE 26 JSON: a directory of zip files, "
-            "or a zip of an old JSON directory"
+            "a directory of JSON files, or a zip of an old JSON directory"
         ),
     )
     parser.add_argument(
         "--out-dir",
         default=None,
         help=(
-            "Output directory for zip files (must differ from --json-dir). "
+            "Output directory (must differ from --json-dir). "
             "If omitted, derived as '<json-dir>_pink_id' "
             "(a trailing '.zip' of a zip file is removed)."
+        ),
+    )
+    parser.add_argument(
+        "--json-format", default="zip", choices=["zip", "dir"],
+        help=(
+            "Output format: zip (default; zip files in --out-dir) or dir "
+            "(one JSON file per frame in --out-dir, as before feat-063)"
         ),
     )
     parser.add_argument(
@@ -425,6 +437,22 @@ def main() -> None:
         print("ERROR: --out-dir must differ from --json-dir to prevent overwriting")
         sys.exit(1)
 
+    # 別の形式の出力の拒否 (M4b)
+    if os.path.isdir(args.out_dir):
+        names = sorted(os.listdir(args.out_dir))
+        if args.json_format == "zip":
+            other = [n for n in names
+                     if OLD_JSON_NAME_RE.fullmatch(n)
+                     and os.path.isfile(os.path.join(args.out_dir, n))]
+            what = "JSON frame files"
+        else:
+            other = [n for n in names if ZIP_NAME_RE.fullmatch(n)]
+            what = "zip files"
+        if other:
+            print(f"ERROR: --out-dir already contains {what} of the other format "
+                  f"(e.g. {other[0]}); use another --out-dir")
+            sys.exit(1)
+
     if args.vis_out_dir is None:
         args.vis_out_dir = os.path.dirname(os.path.normpath(args.out_dir)) or "."
 
@@ -442,13 +470,20 @@ def main() -> None:
     if not os.path.exists(args.json_dir):
         print(f"ERROR: Input not found: {args.json_dir}")
         sys.exit(1)
-    is_new = os.path.isdir(args.json_dir)
+    bad_frames: set[int] = set()
+
+    def on_bad_json(name: str, n: int) -> None:
+        print(f"WARNING: Failed to parse {name[name.rfind('/') + 1:]}, treating as empty")
+        bad_frames.add(n)
+
     try:
-        reader = PoseZipReader(args.json_dir)
+        reader = PoseZipReader(args.json_dir, on_bad_json=on_bad_json)
     except (ValueError, OSError, zipfile.BadZipFile) as e:
         print(f"ERROR: Cannot read input {args.json_dir}: {e}")
         sys.exit(1)
-    kind = "zip directory" if is_new else "old-format zip"
+    is_new = reader.format_kind == "new"
+    kind = {"new": "zip directory", "old_zip": "old-format zip",
+            "old_dir": "old-format directory"}[reader.format_kind]
     print(
         f"Input: {args.json_dir} ({kind}, video={reader.video_name}, "
         f"frames {reader.first_frame}-{reader.last_frame})"
@@ -506,8 +541,13 @@ def main() -> None:
     video_name = reader.video_name
     created = False
     try:
-        with PoseZipWriter(args.out_dir, video_name, out_fps, overwrite=True) as store:
-            created = True
+        if args.json_format == "zip":
+            out_cm = PoseZipWriter(args.out_dir, video_name, out_fps, overwrite=True)
+        else:
+            os.makedirs(args.out_dir, exist_ok=True)
+            out_cm = contextlib.nullcontext(None)
+        with out_cm as store:
+            created = store is not None
             records = reader.iter_frames()
             next_rec = next(records, None)
             start_time = time.time()
@@ -535,7 +575,9 @@ def main() -> None:
                     frame_idx += 1
                     continue
 
-                if is_new:
+                is_bad = frame_idx in bad_frames
+                bad_frames.discard(frame_idx)
+                if is_new and not is_bad:
                     if content["elapsed_sec"] != elapsed_sec:
                         print(
                             f"ERROR: elapsed_sec mismatch at frame {frame_idx}: "
@@ -614,8 +656,15 @@ def main() -> None:
                             list(roi_bboxes[i]) if roi_bboxes[i] is not None else None
                         )
 
-                # zip 書き出し
-                store.write(frame_idx, content["elapsed_sec"], content)
+                # 書き出し
+                if store is not None:
+                    store.write(frame_idx, content["elapsed_sec"], content)
+                else:
+                    out_path = os.path.join(args.out_dir, f"{video_name}_{frame_idx:06d}.json")
+                    out_obj = {k: v for k, v in content.items()
+                               if k not in ("frame_idx", "elapsed_sec")}
+                    with open(out_path, "w") as f:
+                        json.dump(out_obj, f)
 
                 # 確認動画への描画 (feat-056)
                 if writer is not None:

@@ -5,11 +5,10 @@
 """
 
 import argparse
-import json
 import os
-import re
 import sys
 import time
+import zipfile
 from pathlib import Path
 
 import cv2
@@ -17,6 +16,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 from merge_halpe26 import HALPE26_SKELETON  # noqa: E402
+from pose_zip import PoseZipReader  # noqa: E402
 
 
 # ---------------- Constants ----------------
@@ -52,30 +52,6 @@ def get_color_for_mode(
     if not isinstance(id_value, int) or id_value < 0:
         return COLOR_GRAY
     return COLOR_PALETTE[id_value % len(COLOR_PALETTE)]
-
-
-# ---------------- JSON helpers ----------------
-def detect_json_stem(json_dir: str) -> str:
-    json_path = Path(json_dir)
-    pattern = re.compile(r"^(.+)_\d{6}\.json$")
-    for f in sorted(json_path.glob("*.json")):
-        m = pattern.match(f.name)
-        if m:
-            return m.group(1)
-    print(f"ERROR: No valid JSON files found in {json_dir}")
-    sys.exit(1)
-
-
-def load_frame_json(json_path: str) -> list[dict]:
-    if not os.path.exists(json_path):
-        return []
-    try:
-        with open(json_path) as f:
-            data = json.load(f)
-    except json.JSONDecodeError:
-        print(f"WARNING: Failed to parse {json_path}")
-        return []
-    return data.get("people", [])
 
 
 # ---------------- Filtering ----------------
@@ -188,7 +164,7 @@ def main() -> None:
         description="Visualize BB/skeleton on video with pink_track_id/pink_id/track_id"
     )
     parser.add_argument("--video", required=True, help="Input video file")
-    parser.add_argument("--json-dir", required=True, help="Input JSON directory")
+    parser.add_argument("--json-dir", required=True, help="Input JSON: a directory of zip files, a directory of JSON files, or a zip of an old JSON directory")
     parser.add_argument("--out-dir", default="output", help="Output directory")
     parser.add_argument(
         "--id-type", default="pink_track_id",
@@ -241,8 +217,17 @@ def main() -> None:
         "selection_score": args.show_selection_score,
     }
 
-    if not os.path.isdir(args.json_dir):
+    if not os.path.exists(args.json_dir):
         print(f"ERROR: JSON directory not found: {args.json_dir}")
+        sys.exit(1)
+
+    def on_bad_json(name: str, n: int) -> None:
+        print(f"WARNING: Failed to parse {os.path.join(args.json_dir, name)}")
+
+    try:
+        reader = PoseZipReader(args.json_dir, on_bad_json=on_bad_json)
+    except (ValueError, OSError, zipfile.BadZipFile) as e:
+        print(f"ERROR: Cannot read input {args.json_dir}: {e}")
         sys.exit(1)
 
     cap = cv2.VideoCapture(args.video)
@@ -263,7 +248,6 @@ def main() -> None:
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     writer = cv2.VideoWriter(out_path, fourcc, fps, (width, height))
 
-    json_stem = detect_json_stem(args.json_dir)
     draw_end = args.draw_end
 
     print(f"Video: {args.video} ({total_frames} frames, {fps} fps)")
@@ -280,6 +264,11 @@ def main() -> None:
     frame_idx = args.draw_start
     start_time = time.time()
 
+    records = reader.iter_frames(
+        start=args.draw_start, end=None if draw_end == -1 else draw_end
+    )
+    next_rec = next(records, None)
+
     while True:
         ret, frame = cap.read()
         if not ret:
@@ -289,10 +278,11 @@ def main() -> None:
 
         draw_frame_number(frame, frame_idx)
 
-        json_path = os.path.join(
-            args.json_dir, f"{json_stem}_{frame_idx:06d}.json"
-        )
-        people = load_frame_json(json_path)
+        if next_rec is not None and next_rec["frame_idx"] == frame_idx:
+            people = next_rec.get("people", [])
+            next_rec = next(records, None)
+        else:
+            people = []
         visible_people = filter_people(
             people, args.id_type, args.mode, args.filter_values
         )
@@ -314,6 +304,7 @@ def main() -> None:
 
     cap.release()
     writer.release()
+    reader.close()
 
     elapsed = time.time() - start_time
     fps_actual = frame_idx / elapsed if elapsed > 0 else 0.0

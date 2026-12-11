@@ -1,6 +1,7 @@
 import functools
 import hashlib
 import json
+import os
 import sys
 import zipfile
 from pathlib import Path
@@ -62,7 +63,17 @@ def env(tmp_path):
     return tmp_path, vfps, vel
 
 
-def make_new_input(tmp_path, vfps, vel, frames=None, fps=None, elapsed=None):
+def break_new_entry(zip_path, entry_name):
+    with zipfile.ZipFile(zip_path) as zf:
+        items = [(n, zf.read(n)) for n in zf.namelist()]
+    with zipfile.ZipFile(zip_path + ".new", "w", zipfile.ZIP_DEFLATED) as zf:
+        for n, data in items:
+            zf.writestr(n, "{broken" if n == entry_name else data,
+                        compress_type=zipfile.ZIP_DEFLATED)
+    os.replace(zip_path + ".new", zip_path)
+
+
+def make_new_input(tmp_path, vfps, vel, frames=None, fps=None, elapsed=None, broken=()):
     frames = DEFAULT_FRAMES if frames is None else frames
     fps = vfps if fps is None else fps
     elapsed = elapsed or {}
@@ -75,13 +86,48 @@ def make_new_input(tmp_path, vfps, vel, frames=None, fps=None, elapsed=None):
             else:
                 e = i / 30.0
             w.write(i, e, frame_dict())
+    for i in broken:
+        break_new_entry(str(tmp_path / "in" / "cam01_zip" / "cam01_00000000-00000011.zip"),
+                        f"cam01_00000000/cam01_{i:08d}.json")
 
 
-def make_old_input(tmp_path, frames=None):
+def make_old_input(tmp_path, frames=None, broken=()):
     frames = DEFAULT_FRAMES if frames is None else frames
     with zipfile.ZipFile(tmp_path / "cam01_json.zip", "w") as zf:
         for i in frames:
-            zf.writestr(f"cam01_json/cam01_{i:06d}.json", json.dumps(frame_dict()))
+            zf.writestr(f"cam01_json/cam01_{i:06d}.json",
+                        "{broken" if i in broken else json.dumps(frame_dict()))
+
+
+def make_old_dir_input(tmp_path, frames=None, broken=()):
+    frames = DEFAULT_FRAMES if frames is None else frames
+    d = tmp_path / "cam01_json"
+    d.mkdir()
+    for i in frames:
+        (d / f"cam01_{i:06d}.json").write_text(
+            "{broken" if i in broken else json.dumps(frame_dict()))
+
+
+def read_dir(d: Path):
+    result = {}
+    for p in d.iterdir():
+        text = p.read_text()
+        result[p.name] = (text, json.loads(text))
+    return result
+
+
+def check_dir_output(d: Path):
+    out = read_dir(d)
+    assert set(out) == {f"cam01_{i:06d}.json" for i in (0, 1, 2, 3, 5, 6, 7, 8, 9)}
+    ref = frame_dict()
+    for text, obj in out.values():
+        assert list(obj.keys()) == ["version", "people"]
+        a, b = obj["people"]
+        assert a["pink_id"] == 1
+        assert b["pink_id"] == -1
+        assert strip_added(a) == ref["people"][0]
+        assert strip_added(b) == ref["people"][1]
+        assert text == json.dumps(obj)
 
 
 def run(monkeypatch, *args):
@@ -210,19 +256,25 @@ def test_p6_same_dir(env, monkeypatch):
 
 
 def test_p7_old_json_dir(env, monkeypatch, capsys):
-    tmp_path, _, _ = env
+    tmp_path, vfps, vel = env
     d = tmp_path / "oldjson"
     d.mkdir()
     for i in range(10):
         (d / f"cam01_{i:06d}.json").write_text(json.dumps(frame_dict()))
-    with pytest.raises(SystemExit) as ei:
-        run(monkeypatch, "--video", str(tmp_path / "cam01.mp4"),
-            "--json-dir", str(d),
-            "--out-dir", str(tmp_path / "out" / "pink"), "--no-visualize")
-    assert ei.value.code == 1
-    assert any(l.startswith("ERROR: Cannot read input")
+    run(monkeypatch, "--video", str(tmp_path / "cam01.mp4"),
+        "--json-dir", str(d),
+        "--out-dir", str(tmp_path / "out" / "pink"), "--no-visualize")
+    out = tmp_path / "out" / "pink"
+    assert zip_names(out) == {"cam01_00000000-00000009.zip"}
+    name, fps, recs = read_out(out)
+    assert name == "cam01"
+    assert fps == vfps
+    assert [r["frame_idx"] for r in recs] == list(range(10))
+    for r in recs:
+        assert r["elapsed_sec"] == vel[r["frame_idx"]]
+        assert r["people"][0]["pink_id"] == 1
+    assert any(l.startswith("Input: ") and "old-format directory" in l
                for l in capsys.readouterr().out.splitlines())
-    assert not (tmp_path / "out" / "pink").exists()
 
 
 def test_p8_replace_existing(env, monkeypatch):
@@ -282,3 +334,135 @@ def test_p11_exception_cleanup(env, monkeypatch):
     with pytest.raises(RuntimeError):
         run(monkeypatch, *base_args(tmp_path))
     assert zip_names(tmp_path / "out" / "pink") == set()
+
+
+def dir_args(tmp_path, *extra):
+    return ["--video", str(tmp_path / "cam01.mp4"),
+            "--json-dir", str(tmp_path / "cam01_json"),
+            "--out-dir", str(tmp_path / "out" / "pink"), *extra]
+
+
+def test_p12_old_dir_to_dir(env, monkeypatch):
+    tmp_path, _, _ = env
+    make_old_dir_input(tmp_path)
+    run(monkeypatch, *dir_args(tmp_path, "--json-format", "dir", "--no-visualize"))
+    check_dir_output(tmp_path / "out" / "pink")
+
+
+def test_p13_new_to_dir(env, monkeypatch):
+    tmp_path, vfps, vel = env
+    make_new_input(tmp_path, vfps, vel)
+    run(monkeypatch, *base_args(tmp_path), "--json-format", "dir")
+    check_dir_output(tmp_path / "out" / "pink")
+
+
+@pytest.mark.parametrize("kind", ["new", "old_zip", "old_dir"])
+def test_p14_bad_json(env, monkeypatch, capsys, kind):
+    tmp_path, vfps, vel = env
+    if kind == "new":
+        make_new_input(tmp_path, vfps, vel, broken=(2,))
+        json_dir, wname = tmp_path / "in" / "cam01_zip", "cam01_00000002.json"
+    elif kind == "old_zip":
+        make_old_input(tmp_path, broken=(2,))
+        json_dir, wname = tmp_path / "cam01_json.zip", "cam01_000002.json"
+    else:
+        make_old_dir_input(tmp_path, broken=(2,))
+        json_dir, wname = tmp_path / "cam01_json", "cam01_000002.json"
+    run(monkeypatch, "--video", str(tmp_path / "cam01.mp4"), "--json-dir", str(json_dir),
+        "--out-dir", str(tmp_path / "out" / "pink"), "--no-visualize")
+    lines = capsys.readouterr().out.splitlines()
+    warn = f"WARNING: Failed to parse {wname}, treating as empty"
+    assert lines.count(warn) == 1
+    assert "Frames without json: 1" in lines
+    _, _, recs = read_out(tmp_path / "out" / "pink")
+    assert [r["frame_idx"] for r in recs] == [0, 1, 2, 3, 5, 6, 7, 8, 9]
+    by = {r["frame_idx"]: r for r in recs}
+    assert by[2] == {"version": 1.3, "people": [], "frame_idx": 2, "elapsed_sec": vel[2]}
+    assert by[3]["people"][0]["pink_id"] == 1
+
+
+def test_p15_default_out_dir(env, monkeypatch):
+    tmp_path, _, _ = env
+    make_old_dir_input(tmp_path)
+    run(monkeypatch, "--video", str(tmp_path / "cam01.mp4"),
+        "--json-dir", str(tmp_path / "cam01_json"), "--no-visualize")
+    assert (tmp_path / "cam01_json_pink_id" / "cam01_00000000-00000009.zip").is_file()
+
+
+def test_p16_dir_overwrite(env, monkeypatch):
+    tmp_path, _, _ = env
+    make_old_dir_input(tmp_path)
+    out = tmp_path / "out" / "pink"
+    out.mkdir(parents=True)
+    (out / "cam01_000000.json").write_text("old")
+    (out / "note.txt").write_text("memo")
+    run(monkeypatch, *dir_args(tmp_path, "--json-format", "dir", "--no-visualize"))
+    assert (out / "cam01_000000.json").read_text() != "old"
+    assert (out / "note.txt").read_text() == "memo"
+    check_names = {p.name for p in out.iterdir()} - {"note.txt"}
+    assert check_names == {f"cam01_{i:06d}.json" for i in (0, 1, 2, 3, 5, 6, 7, 8, 9)}
+
+
+def test_p17_input_unreadable(env, monkeypatch, capsys):
+    tmp_path, _, _ = env
+    make_old_dir_input(tmp_path)
+    (tmp_path / "cam01_json" / "cam01_00000000-00000009.zip").write_bytes(b"x")
+    with pytest.raises(SystemExit) as ei:
+        run(monkeypatch, *dir_args(tmp_path, "--no-visualize"))
+    assert ei.value.code == 1
+    assert any(l.startswith("ERROR: Cannot read input")
+               for l in capsys.readouterr().out.splitlines())
+    assert not (tmp_path / "out" / "pink").exists()
+
+
+def test_p18_dir_elapsed_mismatch(env, monkeypatch, capsys):
+    tmp_path, vfps, vel = env
+    make_new_input(tmp_path, vfps, vel, elapsed={7: vel[7] + 0.001})
+    with pytest.raises(SystemExit) as ei:
+        run(monkeypatch, *base_args(tmp_path), "--json-format", "dir")
+    assert ei.value.code == 1
+    assert any(l.startswith("ERROR: elapsed_sec mismatch at frame 7")
+               for l in capsys.readouterr().out.splitlines())
+    names = {p.name for p in (tmp_path / "out" / "pink").iterdir()}
+    assert names == {f"cam01_{i:06d}.json" for i in (0, 1, 2, 3, 5, 6)}
+
+
+def test_p19_help(monkeypatch, capsys):
+    with pytest.raises(SystemExit) as ei:
+        run(monkeypatch, "--help")
+    assert ei.value.code == 0
+    assert "--json-format {zip,dir}" in capsys.readouterr().out
+
+
+def snapshot(d: Path):
+    return {p.name: p.read_bytes() for p in d.iterdir()}
+
+
+def test_p20_zip_exists_for_dir(env, monkeypatch, capsys):
+    tmp_path, vfps, vel = env
+    make_new_input(tmp_path, vfps, vel)
+    run(monkeypatch, *base_args(tmp_path))
+    out = tmp_path / "out" / "pink"
+    before = snapshot(out)
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as ei:
+        run(monkeypatch, *base_args(tmp_path), "--json-format", "dir")
+    assert ei.value.code == 1
+    assert any(l.startswith("ERROR: --out-dir already contains zip files")
+               for l in capsys.readouterr().out.splitlines())
+    assert snapshot(out) == before
+
+
+def test_p21_json_exists_for_zip(env, monkeypatch, capsys):
+    tmp_path, vfps, vel = env
+    make_new_input(tmp_path, vfps, vel)
+    run(monkeypatch, *base_args(tmp_path), "--json-format", "dir")
+    out = tmp_path / "out" / "pink"
+    before = snapshot(out)
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as ei:
+        run(monkeypatch, *base_args(tmp_path))
+    assert ei.value.code == 1
+    assert any(l.startswith("ERROR: --out-dir already contains JSON frame files")
+               for l in capsys.readouterr().out.splitlines())
+    assert snapshot(out) == before

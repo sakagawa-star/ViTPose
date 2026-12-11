@@ -1,0 +1,27 @@
+# feat-063 M5 実データでの確認結果（2026-12-11）
+
+オプション: --id-type pink_id --mode all --draw-start 100000 --draw-end 102999
+
+## MD5（4 つとも一致: 合格）
+
+```
+80b69c91a153a75857593500705dca20  experiments/results/feat-063-m5/before/vis_pink_id_all_camSony1_L.mp4
+80b69c91a153a75857593500705dca20  experiments/results/feat-063-m5/after_dir/vis_pink_id_all_camSony1_L.mp4
+80b69c91a153a75857593500705dca20  experiments/results/feat-063-m5/after_oldzip/vis_pink_id_all_camSony1_L.mp4
+80b69c91a153a75857593500705dca20  experiments/results/feat-063-m5/after_new/vis_pink_id_all_camSony1_L.mp4
+```
+
+## ログ（Total frames・Processing time）
+
+```
+experiments/results/feat-063-m5/after_dir.log:Total frames: 103000
+experiments/results/feat-063-m5/after_dir.log:Processing time: 5.0 sec (20644.4 fps)
+experiments/results/feat-063-m5/before.log:Total frames: 103000
+experiments/results/feat-063-m5/before.log:Processing time: 5.0 sec (20598.6 fps)
+experiments/results/feat-063-m5/after_new.log:Total frames: 103000
+experiments/results/feat-063-m5/after_new.log:Processing time: 5.2 sec (19657.9 fps)
+experiments/results/feat-063-m5/after_oldzip.log:Total frames: 103000
+experiments/results/feat-063-m5/after_oldzip.log:Processing time: 5.9 sec (17509.3 fps)
+```
+
+注: Total frames は改修前と同じく、描画開始フレームを含めたループ終了時の frame_idx を表示する（描画したのは 3,000 フレーム）。
